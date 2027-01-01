@@ -247,7 +247,7 @@
         { en: 'Here is the menu. Can I get you something to drink?', ja: 'メニューです。お飲み物はいかがですか？', ko: '메뉴입니다. 음료는 무엇으로 하시겠어요?' },
         { en: 'Our salmon rice bowl is very popular. Would you like to try it?', ja: 'サーモン丼がとても人気です。いかがですか？', ko: '연어 덮밥이 아주 인기예요. 한번 드셔 보시겠어요?' },
         { en: 'Are you allergic to anything?', ja: 'アレルギーはございますか？', ko: '알레르기가 있으신가요?' },
-        { en: 'Sure. Your food will be ready in ten minutes.', ja: 'かしこまりました。お料理は10分ほどでできます。', ko: '네. 음식은 10분 정도면 준비됩니다.' }
+        { en: 'Sure. Your food will be ready in ten minutes.', ja: '承知しました。お料理は10分ほどでできます。', ko: '네. 음식은 10분 정도면 준비됩니다.' }
       ]
     },
     {
@@ -275,54 +275,87 @@
       steps: [
         { en: 'Excuse me, are you okay? Can I help you?', ja: 'すみません、大丈夫ですか？お手伝いしましょうか？', ko: '여기요, 괜찮으세요? 도와드릴까요?' },
         { en: 'Did you lose your wallet?', ja: '財布をなくしましたか？', ko: '지갑을 잃어버리셨어요?' },
-        { en: "Let's go to the police box together. It's just across the street.", ja: '一緒に交番に行きましょう。道の向かい側です。', ko: '같이 파출소에 가요. 길 건너편에 있어요.' },
+        { en: "Let's go to the police box together. It's just across the street.", ja: '一緒に警察へ行きましょう。道の向こう側です。', ko: '같이 파출소에 가요. 길 건너편에 있어요.' },
         { en: 'Do you know where you left it?', ja: 'どこに置き忘れたか覚えていますか？', ko: '어디에 두고 오셨는지 기억나세요?' },
         { en: "Don't worry. We'll find it together. Please stay here.", ja: '心配しないでください。一緒に探します。ここで待っていてください。', ko: '걱정 마세요. 같이 찾아드릴게요. 여기서 기다려 주세요.' }
       ]
     }
   ];
 
-  /* ───────────────────────── 내장 폴백 사전 (무료 번역 서버 불통/한도 초과 시) ───────────────────────── */
+  /* ───────────────────────── 내장 폴백 사전 (무료 번역 서버 불통·한도 초과·이상 응답 시) ───────────────────────── */
+  /* 여행 실전 문장 60+ · 일본어/영어 한글 발음(pron) 포함 — 모든 문장 자체 작성, 개인정보 없음 */
   const DICT = [
-    { ko: '안녕하세요', en: 'Hello.', ja: 'こんにちは。' },
-    { ko: '감사합니다', en: 'Thank you.', ja: 'ありがとうございます。' },
-    { ko: '고맙습니다', en: 'Thank you.', ja: 'ありがとうございます。' },
-    { ko: '죄송합니다', en: "I'm sorry.", ja: 'すみません。' },
-    { ko: '괜찮아요', en: "It's okay.", ja: '大丈夫です。' },
-    { ko: '잠시만요', en: 'One moment, please.', ja: '少々お待ちください。' },
-    { ko: '알겠습니다', en: 'Okay, I understand.', ja: 'わかりました。' },
-    { ko: '네, 맞아요', en: "Yes, that's right.", ja: 'はい、そうです。' },
-    { ko: '아니요, 괜찮아요', en: 'No, thank you.', ja: 'いいえ、大丈夫です。' },
-    { ko: '얼마예요', en: 'How much is it?', ja: 'いくらですか？' },
-    { ko: '이것은 얼마예요', en: 'How much is this?', ja: 'これはいくらですか？' },
-    { ko: '카드로 계산할게요', en: "I'll pay by card.", ja: 'カードで支払います。' },
-    { ko: '현금으로 계산할게요', en: "I'll pay in cash.", ja: '現金で支払います。' },
-    { ko: '영수증 주세요', en: 'A receipt, please.', ja: 'レシートをください。' },
-    { ko: '여권 여기 있습니다', en: 'Here is my passport.', ja: 'パスポートはこちらです。' },
-    { ko: '예약했습니다', en: 'I have a reservation.', ja: '予約しました。' },
-    { ko: '체크인 하려고 합니다', en: "I'd like to check in.", ja: 'チェックインしたいです。' },
-    { ko: '짐을 맡길 수 있나요', en: 'Can I leave my luggage here?', ja: '荷物を預かってもらえますか？' },
-    { ko: '화장실이 어디예요', en: 'Where is the restroom?', ja: 'トイレはどこですか？' },
-    { ko: '역이 어디예요', en: 'Where is the station?', ja: '駅はどこですか？' },
-    { ko: '물 좀 주세요', en: 'Water, please.', ja: 'お水をください。' },
-    { ko: '도와주세요', en: 'Please help me.', ja: '助けてください。' },
-    { ko: '지갑을 잃어버렸어요', en: 'I lost my wallet.', ja: '財布をなくしました。' },
-    { ko: '안 매운 걸로 주세요', en: 'Not spicy, please.', ja: '辛くしないでください。' },
-    { ko: '하나 더 주세요', en: 'One more, please.', ja: 'もう一つください。' },
-    { ko: '택시를 불러 주세요', en: 'Please call a taxi.', ja: 'タクシーを呼んでください。' },
-    { ko: '이 주소로 가 주세요', en: 'To this address, please.', ja: 'この住所までお願いします。' },
-    { ko: '여기서 세워 주세요', en: 'Please stop here.', ja: 'ここで止めてください。' },
-    { ko: '천천히 말해 주세요', en: 'Please speak slowly.', ja: 'ゆっくり話してください。' },
-    { ko: '다시 말해 주세요', en: 'Please say that again.', ja: 'もう一度言ってください。' },
-    { ko: '몇 시에 열어요', en: 'What time do you open?', ja: '何時に開きますか？' },
-    { ko: '아파요 병원에 가고 싶어요', en: "I'm sick. I want to go to a hospital.", ja: '具合が悪いです。病院に行きたいです。' },
-    { ko: '경찰을 불러 주세요', en: 'Please call the police.', ja: '警察を呼んでください。' },
-    { ko: '아니요', en: 'No.', ja: 'いいえ。' },
-    { ko: '네', en: 'Yes.', ja: 'はい。' },
-    { ko: '맛있어요', en: 'It is delicious.', ja: 'おいしいです。' },
-    { ko: '화장실', en: 'Restroom', ja: 'トイレ' },
-    { ko: '공항', en: 'Airport', ja: '空港' },
-    { ko: '호텔', en: 'Hotel', ja: 'ホテル' }
+    { ko: '안녕하세요', en: 'Hello.', ja: 'こんにちは。', jaPron: '콘니치와', enPron: '헬로우' },
+    { ko: '감사합니다', en: 'Thank you.', ja: 'ありがとうございます。', jaPron: '아리가토오 고자이마스', enPron: '땡큐' },
+    { ko: '고맙습니다', en: 'Thank you.', ja: 'ありがとうございます。', jaPron: '아리가토오 고자이마스', enPron: '땡큐' },
+    { ko: '죄송합니다', en: "I'm sorry.", ja: 'すみません。', jaPron: '스미마센', enPron: '아임 쏘리' },
+    { ko: '실례합니다', en: 'Excuse me.', ja: 'すみません。', jaPron: '스미마센', enPron: '엑스큐즈 미' },
+    { ko: '여기요', en: 'Excuse me!', ja: 'すみません！', jaPron: '스미마센', enPron: '엑스큐즈 미' },
+    { ko: '괜찮아요', en: "It's okay.", ja: '大丈夫です。', jaPron: '다이죠오부데스', enPron: '잇츠 오케이' },
+    { ko: '잠시만요', en: 'One moment, please.', ja: '少々お待ちください。', jaPron: '쇼오쇼오 오마치 쿠다사이', enPron: '원 모먼트 플리즈' },
+    { ko: '알겠습니다', en: 'I understand.', ja: 'わかりました。', jaPron: '와카리마시타', enPron: '아이 언더스탠드' },
+    { ko: '네', en: 'Yes.', ja: 'はい。', jaPron: '하이', enPron: '예스' },
+    { ko: '아니요', en: 'No.', ja: 'いいえ。', jaPron: '이이에', enPron: '노' },
+    { ko: '얼마예요', en: 'How much is it?', ja: 'いくらですか？', jaPron: '이쿠라데스카', enPron: '하우 머치 이즈 잇' },
+    { ko: '이것은 얼마예요', en: 'How much is this?', ja: 'これはいくらですか？', jaPron: '코레와 이쿠라데스카', enPron: '하우 머치 이즈 디스' },
+    { ko: '카드로 계산할게요', en: "I'll pay by card.", ja: 'カードでお願いします。', jaPron: '카아도데 오네가이시마스', enPron: '아일 페이 바이 카드' },
+    { ko: '현금으로 계산할게요', en: "I'll pay in cash.", ja: '現金でお願いします。', jaPron: '겐킨데 오네가이시마스', enPron: '아일 페이 인 캐시' },
+    { ko: '영수증 주세요', en: 'A receipt, please.', ja: 'レシートをください。', jaPron: '레시이토오 쿠다사이', enPron: '어 리시트 플리즈' },
+    { ko: '계산해 주세요', en: 'Check, please.', ja: 'お会計をお願いします。', jaPron: '오카이케이오 오네가이시마스', enPron: '체크 플리즈' },
+    { ko: '봉투 주세요', en: 'A bag, please.', ja: '袋をください。', jaPron: '후쿠로오 쿠다사이', enPron: '어 백 플리즈' },
+    { ko: '여권 여기 있습니다', en: 'Here is my passport.', ja: 'パスポートはこちらです。', jaPron: '파스포오토와 코치라데스', enPron: '히어 이즈 마이 패스포트' },
+    { ko: '예약했습니다', en: 'I have a reservation.', ja: '予約しました。', jaPron: '요야쿠 시마시타', enPron: '아이 해브 어 레저베이션' },
+    { ko: '예약하고 싶어요', en: "I'd like to make a reservation.", ja: '予約したいです。', jaPron: '요야쿠 시타이데스', enPron: '아이드 라이크 투 메이크 어 레저베이션' },
+    { ko: '예약 확인해 주세요', en: 'Could you check my reservation?', ja: '予約を確認してもらえますか？', jaPron: '요야쿠오 카쿠닌 시테 모라에마스카', enPron: '쿠드 유 체크 마이 레저베이션' },
+    { ko: '체크인 하려고 합니다', en: "I'd like to check in.", ja: 'チェックインをお願いします。', jaPron: '쳇쿠인오 오네가이시마스', enPron: '아이드 라이크 투 체크 인' },
+    { ko: '체크아웃은 몇 시예요', en: 'What time is check-out?', ja: 'チェックアウトは何時ですか？', jaPron: '쳇쿠아우토와 난지데스카', enPron: '왓 타임 이즈 체크아웃' },
+    { ko: '조식은 몇 시부터예요', en: 'What time is breakfast?', ja: '朝食は何時からですか？', jaPron: '쵸오쇼쿠와 난지카라데스카', enPron: '왓 타임 이즈 브렉퍼스트' },
+    { ko: '짐을 맡길 수 있나요', en: 'Can I leave my luggage here?', ja: '荷物を預かってもらえますか？', jaPron: '니모츠오 아즈캇테 모라에마스카', enPron: '캔 아이 리브 마이 러기지 히어' },
+    { ko: '방에 물이 안 나와요', en: 'There is no water in my room.', ja: '部屋に水が出ません。', jaPron: '헤야니 미즈가 데마센', enPron: '데어 이즈 노 워터 인 마이 룸' },
+    { ko: '에어컨이 안 돼요', en: "The air conditioner doesn't work.", ja: 'エアコンがつきません。', jaPron: '에아콘가 츠키마센', enPron: '디 에어컨디셔너 더즌트 워크' },
+    { ko: '화장실이 어디예요', en: 'Where is the restroom?', ja: 'トイレはどこですか？', jaPron: '토이레와 도코데스카', enPron: '웨어 이즈 더 레스트룸' },
+    { ko: '역이 어디예요', en: 'Where is the station?', ja: '駅はどこですか？', jaPron: '에키와 도코데스카', enPron: '웨어 이즈 더 스테이션' },
+    { ko: '여기가 어디예요', en: 'Where am I?', ja: 'ここはどこですか？', jaPron: '코코와 도코데스카', enPron: '웨어 엠 아이' },
+    { ko: '길을 잃었어요', en: "I'm lost.", ja: '道に迷いました。', jaPron: '미치니 마요이마시타', enPron: '아임 로스트' },
+    { ko: '이 근처에 약국이 있어요', en: 'Is there a pharmacy near here?', ja: 'この近くに薬局はありますか？', jaPron: '코노 치카쿠니 얏쿄쿠와 아리마스카', enPron: '이즈 데어 어 파머시 니어 히어' },
+    { ko: '여기서 멀어요', en: 'Is it far from here?', ja: 'ここから遠いですか？', jaPron: '코코카라 토오이데스카', enPron: '이즈 잇 파 프롬 히어' },
+    { ko: '얼마나 걸려요', en: 'How long does it take?', ja: 'どのくらいかかりますか？', jaPron: '도노쿠라이 카카리마스카', enPron: '하우 롱 더즈 잇 테이크' },
+    { ko: '물 좀 주세요', en: 'Water, please.', ja: 'お水をください。', jaPron: '오미즈오 쿠다사이', enPron: '워터 플리즈' },
+    { ko: '숟가락 좀 주세요', en: 'A spoon, please.', ja: 'スプーンをください。', jaPron: '스푸운오 쿠다사이', enPron: '어 스푼 플리즈' },
+    { ko: '따뜻한 거 주세요', en: 'Something hot, please.', ja: '温かいものをください。', jaPron: '아타타카이 모노오 쿠다사이', enPron: '썸띵 핫 플리즈' },
+    { ko: '이거 빼고 주세요', en: 'Without this, please.', ja: 'これは抜きでお願いします。', jaPron: '코레와 누키데 오네가이시마스', enPron: '위드아웃 디스 플리즈' },
+    { ko: '안 매운 걸로 주세요', en: 'Not spicy, please.', ja: '辛くしないでください。', jaPron: '카라쿠 시나이데 쿠다사이', enPron: '낫 스파이시 플리즈' },
+    { ko: '하나 더 주세요', en: 'One more, please.', ja: 'もう一つください。', jaPron: '모오 히토츠 쿠다사이', enPron: '원 모어 플리즈' },
+    { ko: '두 명이에요', en: 'For two people.', ja: '二人です。', jaPron: '후타리데스', enPron: '포 투 피플' },
+    { ko: '추천 메뉴가 뭐예요', en: 'What do you recommend?', ja: 'おすすめは何ですか？', jaPron: '오스스메와 난데스카', enPron: '왓 두 유 레커멘드' },
+    { ko: '이걸로 주문할게요', en: "I'll order this.", ja: 'これをください。', jaPron: '코레오 쿠다사이', enPron: '아일 오더 디스' },
+    { ko: '포장해 주세요', en: 'To go, please.', ja: '持ち帰りでお願いします。', jaPron: '모치카에리데 오네가이시마스', enPron: '투 고 플리즈' },
+    { ko: '다 됐어요', en: "That's all, thank you.", ja: '以上です。ありがとうございます。', jaPron: '이죠오데스. 아리가토오 고자이마스', enPron: '댓츠 올 땡큐' },
+    { ko: '땅콩 알레르기가 있어요', en: "I'm allergic to peanuts.", ja: 'ピーナッツアレルギーがあります。', jaPron: '피이나앗츠 아레루기이가 아리마스', enPron: '아임 얼러직 투 피넛츠' },
+    { ko: '입어봐도 될까요', en: 'Can I try this on?', ja: '試着してもいいですか？', jaPron: '시챠쿠 시테모 이이데스카', enPron: '캔 아이 트라이 디스 온' },
+    { ko: '더 큰 사이즈 있어요', en: 'Do you have a bigger size?', ja: 'もっと大きいサイズはありますか？', jaPron: '못토 오오키이 사이즈와 아리마스카', enPron: '두 유 해브 어 비거 사이즈' },
+    { ko: '다른 색 있어요', en: 'Do you have another color?', ja: '別の色はありますか？', jaPron: '베츠노 이로와 아리마스카', enPron: '두 유 해브 어나더 컬러' },
+    { ko: '택시를 불러 주세요', en: 'Please call a taxi.', ja: 'タクシーを呼んでください。', jaPron: '타쿠시이오 욘데 쿠다사이', enPron: '플리즈 콜 어 택시' },
+    { ko: '이 주소로 가 주세요', en: 'To this address, please.', ja: 'この住所までお願いします。', jaPron: '코노 쥬우쇼마데 오네가이시마스', enPron: '투 디스 어드레스 플리즈' },
+    { ko: '여기서 세워 주세요', en: 'Please stop here.', ja: 'ここで止めてください。', jaPron: '코코데 토메테 쿠다사이', enPron: '플리즈 스탑 히어' },
+    { ko: '천천히 말해 주세요', en: 'Please speak slowly.', ja: 'ゆっくり話してください。', jaPron: '윳쿠리 하나시테 쿠다사이', enPron: '플리즈 스피크 슬로울리' },
+    { ko: '다시 말해 주세요', en: 'Please say that again.', ja: 'もう一度言ってください。', jaPron: '모오 이치도 잇테 쿠다사이', enPron: '플리즈 세이 댓 어게인' },
+    { ko: '몇 시에 열어요', en: 'What time do you open?', ja: '何時に開きますか？', jaPron: '난지니 아키마스카', enPron: '왓 타임 두 유 오픈' },
+    { ko: '몇 시까지 해요', en: 'How late are you open?', ja: '何時まで営業していますか？', jaPron: '난지마데 에이교오 시테이마스카', enPron: '하우 레이트 아 유 오픈' },
+    { ko: '오늘 문 닫았어요', en: 'Are you closed today?', ja: '今日は休みですか？', jaPron: '쿄오와 야스미데스카', enPron: '아 유 클로즈드 투데이' },
+    { ko: '도와주세요', en: 'Please help me.', ja: '助けてください。', jaPron: '타스케테 쿠다사이', enPron: '플리즈 헬프 미' },
+    { ko: '지갑을 잃어버렸어요', en: 'I lost my wallet.', ja: '財布をなくしました。', jaPron: '사이후오 나쿠시마시타', enPron: '아이 로스트 마이 월릿' },
+    { ko: '경찰을 불러 주세요', en: 'Please call the police.', ja: '警察を呼んでください。', jaPron: '케이사츠오 욘데 쿠다사이', enPron: '플리즈 콜 더 폴리스' },
+    { ko: '아파요 병원에 가고 싶어요', en: "I'm sick. I want to go to a hospital.", ja: '具合が悪いです。病院に行きたいです。', jaPron: '구아이 가 와루이데스. 뵤오인니 이키타이데스', enPron: '아임 식 아이 원트 투 고 투 어 하스피털' },
+    { ko: '사진 좀 찍어 주세요', en: 'Could you take a picture?', ja: '写真を撮ってもらえますか？', jaPron: '샤신오 톳테 모라에마스카', enPron: '쿠드 유 테이크 어 픽처' },
+    { ko: '와이파이 비밀번호가 뭐예요', en: "What's the Wi-Fi password?", ja: 'Wi-Fiのパスワードは何ですか？', jaPron: '와이파이노 파스와아도와 난데스카', enPron: '왓츠 더 와이파이 패스워드' },
+    { ko: '잘 부탁드립니다', en: 'Nice to meet you.', ja: 'よろしくお願いします。', jaPron: '요로시쿠 오네가이시마스', enPron: '나이스 투 밋 유' },
+    { ko: '맛있어요', en: "It's delicious.", ja: 'おいしいです。', jaPron: '오이시이데스', enPron: '잇츠 딜리셔스' },
+    { ko: '안녕히 계세요', en: 'Goodbye.', ja: 'さようなら。', jaPron: '사요오나라', enPron: '굿바이' },
+    { ko: '좋은 하루 보내세요', en: 'Have a nice day!', ja: '良い一日を！', jaPron: '요이 이치니치오', enPron: '해브 어 나이스 데이' },
+    { ko: '화장실', en: 'Restroom', ja: 'トイレ', jaPron: '토이레', enPron: '레스트룸' },
+    { ko: '공항', en: 'Airport', ja: '空港', jaPron: '쿠우코오', enPron: '에어포트' },
+    { ko: '호텔', en: 'Hotel', ja: 'ホテル', jaPron: '호테루', enPron: '호텔' }
   ];
 
   /* ───────────────────────── 유틸 ───────────────────────── */
@@ -334,16 +367,34 @@
       .trim();
   }
 
-  function lookupDict(text, from, to) {
+  function dictRow(text, from) {
     const n = norm(text);
     if (!n) return null;
     for (let i = 0; i < DICT.length; i++) {
       const row = DICT[i];
-      if (from === 'ko' && row.ko === n && row[to]) return row[to];
-      if (from !== 'ko' && norm(row[from]) === n && to === 'ko') return row.ko + (/[.!?。]$/.test(row.ko) ? '' : '.');
-      if (from !== 'ko' && norm(row[from]) === n && row[to]) return row[to];
+      if (from === 'ko') { if (norm(row.ko) === n) return row; }
+      else if (row[from] && norm(row[from]) === n) return row;
     }
     return null;
+  }
+
+  /* 내장 사전 조회 → { text, pron } | null (from: ko|en|ja, to: ko|en|ja) */
+  function lookupDict(text, from, to) {
+    if (!text || !to || from === to) return null;
+    const row = dictRow(text, from);
+    if (!row) return null;
+    if (from === 'ko') {
+      const out = row[to];
+      if (!out) return null;
+      return { text: out, pron: to === 'ja' ? (row.jaPron || '') : to === 'en' ? (row.enPron || '') : '' };
+    }
+    const out = to === 'ko' ? row.ko : row[to];
+    if (!out) return null;
+    const tail = to === 'ko' ? '.' : (to === 'en' ? '.' : '。');
+    return {
+      text: /[.!?。]$/.test(out) ? out : out + tail,
+      pron: to === 'ja' ? (row.jaPron || '') : to === 'en' ? (row.enPron || '') : ''
+    };
   }
 
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -393,6 +444,7 @@
     getCategory: getCategory,
     getSuggestions: getSuggestions,
     lookupDict: lookupDict,
+    dictRow: dictRow,
     norm: norm
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

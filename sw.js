@@ -1,5 +1,5 @@
-/* Travel Live Translator — 오프라인 셸 서비스 워커 */
-const CACHE = 'tlt-shell-v1';
+/* Travel Live Translator — 오프라인 셸 서비스 워커 (v2 · 네트워크 우선 → 새 버전이 새로고침 한 번에 반영) */
+const CACHE = 'tlt-shell-v2';
 const CORE = [
   './', './index.html', './css/app.css', './js/phrases.js', './js/engines.js', './js/app.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
@@ -24,19 +24,20 @@ self.addEventListener('fetch', function (ev) {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // 무료 번역 API 등 외부 요청은 그대로 통과
 
-  if (req.mode === 'navigate') {
-    ev.respondWith(fetch(req).then(function (res) {
-      const copy = res.clone();
-      caches.open(CACHE).then(function (c) { c.put('./index.html', copy); });
+  // 네트워크 우선: 항상 최신 파일을 받고, 오프라인·실패 시에만 캐시로 폴백
+  ev.respondWith(
+    fetch(req, { cache: 'no-cache' }).then(function (res) {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+      }
       return res;
-    }).catch(function () { return caches.match('./index.html'); }));
-    return;
-  }
-  ev.respondWith(caches.match(req).then(function (hit) {
-    const net = fetch(req).then(function (res) {
-      if (res && res.ok) caches.open(CACHE).then(function (c) { c.put(req, res.clone()); });
-      return res;
-    }).catch(function () { return hit; });
-    return hit || net;
-  }));
+    }).catch(function () {
+      return caches.match(req).then(function (hit) {
+        if (hit) return hit;
+        if (req.mode === 'navigate') return caches.match('./index.html');
+        return new Response('', { status: 503, statusText: 'offline' });
+      });
+    })
+  );
 });
