@@ -1,9 +1,12 @@
 /* Travel Live Translator — 번역 엔진 어댑터
- * v3 활성 엔진: 무료 모드(0원)
- *   1) Web Speech 실시간 자막 (BCP-47: ja-JP / en-US / ko-KR)
- *   2) 무료 공개 번역: Google 공개 번역(빠름·일본어 정확) → MyMemory(정규화 langpair) → 내장 여행 사전 71문장(발음 포함)
- *   3) speechSynthesis 음성 출력: ja-JP / ko-KR / en-US 보이스 명시 선택 + iOS Safari 대응
- * 확장 슬롯: Gemini Live / OpenAI Realtime (BYOK, 준비중) — 같은 인터페이스로 교체 가능
+ * v4 활성 엔진
+ *   1) Gemini 동시 자동 감지 (BYOK · 무료 키): js/gemini.js — 마이크 오디오를 통째로 듣고 언어 자동 판별 + 번역 + 한글 발음
+ *      · Web Speech 처럼 한 언어만 듣지 않으므로 한국어·일본어를 섞어 말해도 자동 구분
+ *   2) 무료 모드(0원, 키 없을 때 자동 폴백):
+ *      · Web Speech 실시간 자막 (BCP-47: ja-JP / en-US / ko-KR)
+ *      · 무료 공개 번역: Google 공개 번역(빠름·일본어 정확) → MyMemory(정규화 langpair) → 내장 여행 사전 71문장(발음 포함)
+ *      · speechSynthesis 음성 출력: ja-JP / ko-KR / en-US 보이스 명시 선택 + iOS Safari 대응
+ * 확장 슬롯: OpenAI Realtime (BYOK, 준비중) — 같은 인터페이스로 교체 가능
  */
 (function (global) {
   'use strict';
@@ -326,17 +329,39 @@
     }
   };
 
+  /* ───────── 엔진 2: Gemini 동시 자동 감지 (BYOK · 무료 티어, v4) ─────────
+   * 실제 동작(녹음·VAD·API 호출)은 js/gemini.js 의 TLTGemini 가 담당하고,
+   * 여기서는 엔진 목록·UI 가 쓰는 메타데이터와 같은 인터페이스로 감싸 줍니다.
+   * 키는 사용자 브라우저 localStorage(tlt-gemini-key-v4)에만 저장됩니다. */
+  const GeminiEngine = {
+    id: 'gemini',
+    name: 'Gemini 동시 자동 감지',
+    price: '내 무료 키 (BYOK)',
+    summary: '마이크로 들은 말을 Gemini가 원문·언어 판별·번역·한글 발음까지 한 번에 — 한·일(한·영)을 섞어 말해도 자동 구분',
+    note: '설정(⚙️)에서 Google AI Studio 무료 API 키를 넣으면 바로 켜집니다. 말을 멈추면 약 0.9초 뒤 자동 전송되고, 키는 이 브라우저(localStorage)에만 저장됩니다.',
+
+    isReady: function () {
+      return !!(global.TLTGemini && global.TLTGemini.hasKey());
+    },
+
+    /* opts: {blob, mime, pair:'ja'|'en', t0, key?, model?} → {ok, lang, original, translation, pron, ms, model, engine} */
+    translateAudio: function (opts) {
+      if (!global.TLTGemini) return Promise.reject(new Error('gemini.js missing'));
+      return global.TLTGemini.translateAudio(opts);
+    },
+
+    testConnection: function (key, model) {
+      if (!global.TLTGemini) return Promise.reject(new Error('gemini.js missing'));
+      return global.TLTGemini.testConnection(key, model);
+    }
+  };
+
   /* ───────── 확장 슬롯 (BYOK, 준비중) ───────── */
   const SLOTS = [
     {
-      id: 'gemini-live', name: 'Gemini Live', tag: '준비중', slot: 'soon', price: '내 API 키 (BYOK)',
-      summary: '구글 Gemini Live API로 1초대 양방향 음성 통역',
-      note: '내 Gemini API 키를 연결하면 두 언어를 동시에 자동 감지해 터치 없이 대화할 수 있는 슬롯입니다. v3에서는 비활성화(준비중)입니다.'
-    },
-    {
       id: 'openai-realtime', name: 'OpenAI Realtime', tag: '준비중', slot: 'soon', price: '내 API 키 (BYOK)',
       summary: 'OpenAI Realtime API로 저지연 음성-음성 통역',
-      note: '내 OpenAI API 키를 연결해 교체할 수 있는 슬롯입니다. v3에서는 비활성화(준비중)입니다.'
+      note: '내 OpenAI API 키를 연결해 교체할 수 있는 슬롯입니다. v4에서는 비활성화(준비중)입니다.'
     }
   ];
 
@@ -348,7 +373,7 @@
 
   global.TLTEngines = {
     active: 'free',
-    engines: { free: FreeEngine },
+    engines: { gemini: GeminiEngine, free: FreeEngine },
     slots: SLOTS,
     contract: INTERPRETER_CONTRACT,
     localeOf: localeOf,
@@ -357,6 +382,15 @@
     speak: function (text, lang, opts) { return FreeEngine.speak(text, lang, opts); },
     createRecognizer: function (cfg) { return FreeEngine.createRecognizer(cfg); },
     supportsRecognition: function () { return FreeEngine.supportsRecognition(); },
-    supportsTTS: function () { return FreeEngine.supportsTTS(); }
+    supportsTTS: function () { return FreeEngine.supportsTTS(); },
+
+    /* ── v4: Gemini 동시 자동 감지 ── */
+    geminiReady: function () { return GeminiEngine.isReady(); },
+    geminiTranslate: function (opts) { return GeminiEngine.translateAudio(opts); },
+    createGeminiListener: function (handlers) {
+      return (global.TLTGemini && typeof global.TLTGemini.createListener === 'function') ? global.TLTGemini.createListener(handlers) : null;
+    },
+    geminiModels: function () { return (global.TLTGemini && global.TLTGemini.MODELS) || []; },
+    geminiDefaultModel: function () { return global.TLTGemini ? global.TLTGemini.DEFAULT_MODEL : 'gemini-3.8-flash'; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

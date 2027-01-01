@@ -1,10 +1,8 @@
-/* Travel Live Translator — 앱 컨트롤러 v3
- * 단일 대화 화면 + 큰 마이크 1개 + 자동 핑퐁(한국어 → 일본어/영어 → 한국어)
- * - 모든 말풍선에 원문 + 번역 + (일본어면) 한글 발음 가이드
- * - 언어 쌍은 상단 한⇄일 / 한⇄영 두 개만
- * - 180° 는 상대가 읽을 외국어(일본어/영어) 텍스트만 뒤집기
- * - 말하는 중(interim) 라이브 말풍선 → 확정되면 번역 채움(⚡ ms)
- * - 번역 체인(Google → MyMemory → 내장 71문장) · BCP-47 고정 · iOS TTS 안전 · 2× PNG 요약 카드
+/* Travel Live Translator — 앱 컨트롤러 v4
+ * v3의 단일 대화 화면·초심플 UI 그대로 + Gemini 동시 자동 감지(BYOK · 무료 키) 추가
+ * - Gemini 모드 ON(키 있음): 마이크 하나로 계속 듣고, 말을 멈추면 0.9초 뒤 자동 전송 → 언어(ko/ja/en) 자동 판별 → 좌/우 말풍선 자동 배치
+ * - Gemini 모드 OFF(키 없음): v3 그대로 무료 Web Speech 자동 핑퐁 + '🔑 Gemini 무료 키 넣기' 안내 칩
+ * - 모든 말풍선에 원문 + 번역 + (일본어면) 한글 발음 가이드 · ⚡ ms · Gemini · 180° · TTS · 2× PNG 요약 카드
  */
 (function () {
   'use strict';
@@ -37,9 +35,10 @@
     ttsAuto: true,
     pron: true,
     listenLang: 'ko',      /* 'ko' | 'them' */
-    session: false,        /* 마이크 세션 켜짐 여부 (자동 핑퐁 지속) */
-    phase: 'idle',         /* idle | listening | translating | speaking */
+    session: false,        /* 마이크 세션 켜짐 여부 */
+    phase: 'idle',         /* idle | listening | recording | translating | speaking */
     interim: '',
+    engineMode: 'free',    /* 'free' | 'gemini' (Gemini 무료 키가 저장돼 있으면 gemini) */
     history: []
   };
 
@@ -51,6 +50,9 @@
   let ttsPlaying = false;
   let ttsToken = 0;
   let turnBusy = false;
+  let listener = null;      /* Gemini VAD 마이크 리스너 */
+  let geminiStarting = false;
+  let geminiToken = 0;      /* 세션이 바뀌면 진행 중인 Gemini 응답을 무시 */
   let demo = { active: false, id: null, step: 0, token: 0, timer: null };
   let demoInterim = null;
   let liveKey = '';
@@ -233,7 +235,7 @@
     if (demo.active && demoInterim !== null) {
       code = state.pair;
       text = demoInterim;
-    } else if (state.session && state.phase === 'listening') {
+    } else if (state.session && state.phase === 'listening' && state.engineMode !== 'gemini') {
       code = listenCode();
       text = state.interim;
     }
@@ -272,9 +274,19 @@
     let lbl = '듣기 시작';
     let aria = '듣기 시작';
     if (state.session) {
-      if (state.phase === 'listening') { st = 'on'; lbl = '듣는 중…'; aria = '듣기 멈추기'; }
-      else if (state.phase === 'translating') { st = 'busy'; lbl = '번역 중…'; aria = '듣기 멈추기'; }
-      else { st = 'busy'; lbl = '재생 중…'; aria = '듣기 멈추기'; }
+      if (state.engineMode === 'gemini') {
+        if (state.phase === 'listening') { st = 'on'; lbl = '자동 감지 중'; aria = '자동 감지 멈추기'; }
+        else if (state.phase === 'recording') { st = 'on'; lbl = '듣는 중…'; aria = '지금 바로 번역하기'; }
+        else if (state.phase === 'translating') { st = 'busy'; lbl = '번역 중…'; aria = '자동 감지 멈추기'; }
+        else { st = 'busy'; lbl = '재생 중…'; aria = '자동 감지 멈추기'; }
+      } else {
+        if (state.phase === 'listening') { st = 'on'; lbl = '듣는 중…'; aria = '듣기 멈추기'; }
+        else if (state.phase === 'translating') { st = 'busy'; lbl = '번역 중…'; aria = '듣기 멈추기'; }
+        else { st = 'busy'; lbl = '재생 중…'; aria = '듣기 멈추기'; }
+      }
+    } else if (state.engineMode === 'gemini') {
+      aria = '자동 감지 시작';
+      lbl = '자동 감지 시작';
     }
     btn.dataset.state = st;
     btn.setAttribute('aria-pressed', state.session ? 'true' : 'false');
@@ -282,6 +294,24 @@
     els.micLabel.textContent = lbl;
   }
   function updateChip() {
+    const chip = els.turnChip;
+    if (state.engineMode === 'gemini') {
+      const pn = state.pair === 'ja' ? '한·일' : '한·영';
+      let html;
+      let on = false;
+      if (state.session && state.phase === 'recording') { html = '🎙️ 듣는 중… (멈추면 자동 번역)'; on = true; }
+      else if (state.session && state.phase === 'translating') { html = '⚡ Gemini 번역 중…'; on = true; }
+      else if (state.session && state.phase === 'speaking') { html = '🔊 번역 읽는 중…'; on = true; }
+      else if (state.session && state.phase === 'listening') { html = '✨ ' + pn + ' 자동 감지 대기 중'; on = true; }
+      else { html = '✨ ' + pn + ' 자동 감지 대기 중'; }
+      els.chipText.innerHTML = html;
+      chip.classList.add('ai');
+      chip.classList.toggle('on', on);
+      chip.setAttribute('aria-label', 'Gemini 자동 감지 상태');
+      chip.title = 'Gemini가 말한 언어를 스스로 구분해요 (수동 전환 필요 없음)';
+      return;
+    }
+    chip.classList.remove('ai');
     const c = listenCode();
     const L = LANGS[c];
     let html;
@@ -289,9 +319,9 @@
     else if (state.session) html = '지금: <b>' + L.flag + ' ' + L.name + '</b> 준비 중';
     else html = '지금: <b>' + L.flag + ' ' + L.name + '</b> · 탭해서 전환';
     els.chipText.innerHTML = html;
-    els.turnChip.classList.toggle('on', state.session && state.phase === 'listening');
-    els.turnChip.setAttribute('aria-label', '듣는 언어 바꾸기. 지금 ' + L.name);
-    els.turnChip.title = '듣는 언어 바꾸기 (지금: ' + L.name + ')';
+    chip.classList.toggle('on', state.session && state.phase === 'listening');
+    chip.setAttribute('aria-label', '듣는 언어 바꾸기. 지금 ' + L.name);
+    chip.title = '듣는 언어 바꾸기 (지금: ' + L.name + ')';
   }
   function updateAll() {
     els.pairSeg.querySelectorAll('button').forEach(function (b) {
@@ -305,6 +335,11 @@
     els.optTts.setAttribute('aria-pressed', state.ttsAuto ? 'true' : 'false');
     els.optPron.setAttribute('aria-pressed', state.pron ? 'true' : 'false');
     els.chat.classList.toggle('rot180', state.rotated);
+    if (els.aiBadge) els.aiBadge.hidden = state.engineMode !== 'gemini';
+    if (els.keyChip) els.keyChip.hidden = state.engineMode === 'gemini';
+    if (els.sideEngineTag) {
+      els.sideEngineTag.textContent = state.engineMode === 'gemini' ? 'AI 자동 · Gemini 사용 중' : '무료 모드 · 0원 사용 중';
+    }
     updateMicUI();
     updateChip();
     updateEmpty();
@@ -330,15 +365,21 @@
     const t = turnMap.get(btn.dataset.replay);
     if (!t || !t.tr) return;
     vibe(6);
-    const wasListening = state.session && state.phase === 'listening';
-    if (wasListening) { state.phase = 'speaking'; updateAll(); renderLive(); }
+    const gMode = state.engineMode === 'gemini';
+    const wasActive = state.session && (state.phase === 'listening' || state.phase === 'recording');
+    if (wasActive) {
+      state.phase = 'speaking';
+      if (gMode && listener) { try { listener.pause(); } catch (e) {} }
+      updateAll(); renderLive();
+    }
     btn.classList.add('playing');
     await speakSafe(t.tr, btn.dataset.lang, { explicit: true });
     btn.classList.remove('playing');
     if (state.session && state.phase === 'speaking') {
       state.phase = 'listening';
       state.interim = '';
-      startRecognition();
+      if (gMode) { if (listener) { try { listener.resume(); } catch (e) {} } updateAll(); }
+      else startRecognition();
     } else {
       updateAll();
     }
@@ -392,6 +433,7 @@
   function startSession() {
     hideGuide();
     if (demo.active) stopDemo();
+    if (state.engineMode === 'gemini' && geminiModeOn()) { startGeminiSession(); return; }
     state.session = true;
     state.phase = 'listening';
     state.interim = '';
@@ -402,11 +444,20 @@
     state.session = false;
     state.phase = 'idle';
     state.interim = '';
+    geminiToken++;
     abortRec();
+    if (listener) {
+      try { listener.stop(); } catch (e) {}
+      listener = null;
+    }
     updateAll();
     renderLive();
   }
   function toggleListenLang() {
+    if (state.engineMode === 'gemini') {
+      toast('✨ 자동 감지 중이라 언어를 바꿀 필요가 없어요');
+      return;
+    }
     if (demo.active) { toast('데모가 끝난 뒤에 바꿀 수 있어요'); return; }
     vibe(8);
     state.listenLang = oppositeLang(state.listenLang);
@@ -415,6 +466,160 @@
     if (state.session) startRecognition();
     else { updateAll(); renderLive(); }
     toast('듣는 언어: ' + langLabel(c));
+  }
+
+  /* ───────────────────────── Gemini 동시 자동 감지 (v4) ───────────────────────── */
+  function geminiKeyPresent() { return !!(window.TLTGemini && window.TLTGemini.hasKey()); }
+  function geminiModeOn() { return state.engineMode === 'gemini' && geminiKeyPresent(); }
+
+  async function onGeminiMicTap() {
+    if (!state.session) { startSession(); return; }
+    if (state.phase === 'recording' && listener && listener.isRecording()) {
+      /* 말하는 중에 한 번 더 탭 → 지금 바로 잘라서 전송 */
+      const ok = listener.flush();
+      if (ok) { state.phase = 'translating'; updateAll(); }
+      return;
+    }
+    stopSession();
+  }
+
+  async function startGeminiSession() {
+    if (geminiStarting) return;
+    if (!geminiModeOn()) {
+      /* 키가 그사이 지워졌으면 무료 모드로 바로 폴백 */
+      state.engineMode = 'free';
+      state.session = true;
+      state.phase = 'listening';
+      state.interim = '';
+      updateAll();
+      updateEmpty();
+      startRecognition();
+      return;
+    }
+    geminiStarting = true;
+    hideGuide();
+    if (listener) { try { listener.stop(); } catch (e) {} listener = null; }
+    const myTok = ++geminiToken;
+    state.session = true;
+    state.phase = 'listening';
+    state.interim = '';
+    updateAll();
+    updateEmpty();
+
+    const L = E.createGeminiListener({
+      onSpeechStart: function () { if (myTok !== geminiToken || !state.session) return; state.phase = 'recording'; updateAll(); },
+      onClip: function (clip) { if (myTok !== geminiToken) return; handleGeminiClip(clip, myTok); },
+      onSkip: function (info) {
+        if (myTok !== geminiToken || !state.session) return;
+        if (state.phase === 'recording' || state.phase === 'translating') state.phase = 'listening';
+        updateAll();
+        if (info && info.reason) toast(info.reason === 'silent' ? '무음이라 건너뛰었어요' : '너무 짧아서 건너뛰었어요');
+      },
+      onError: function (code) { if (myTok !== geminiToken) return; onGeminiListenerError(code); }
+    });
+    if (!L) { geminiStarting = false; state.session = false; state.phase = 'idle'; updateAll(); showGuide('no-gemini-audio'); return; }
+    listener = L;
+    let started = false;
+    try { started = await L.start(); } catch (e) { started = false; }
+    geminiStarting = false;
+    if (myTok !== geminiToken) { /* 시작 중에 세션이 껄어지면 바로 정리 */ try { L.stop(); } catch (e) {} if (listener === L) listener = null; return; }
+    if (!started) {
+      state.session = false;
+      state.phase = 'idle';
+      try { L.stop(); } catch (e) {}
+      if (listener === L) listener = null;
+      updateAll();
+      return;
+    }
+    if (state.session && state.phase === 'listening') updateAll();
+  }
+
+  function onGeminiListenerError(code) {
+    state.session = false;
+    state.phase = 'idle';
+    geminiToken++;
+    if (listener) { try { listener.stop(); } catch (e) {} listener = null; }
+    updateAll();
+    if (code === 'not-allowed') showGuide('not-allowed');
+    else if (code === 'audio-capture') showGuide('audio-capture');
+    else if (code === 'unsupported') showGuide('no-gemini-audio');
+    else showGuide('generic', code);
+  }
+
+  /* Gemini 오류를 말풍선 + 토스트에 한국어로 분명하게 */
+  function addErrorBubble(title, body, withSettings) {
+    const d = document.createElement('article');
+    d.className = 'bubble err-note';
+    d.setAttribute('role', 'alert');
+    d.innerHTML = '<div class="en-title">⚠ ' + esc(title) + '</div>' +
+      (body ? '<div class="en-body">' + esc(body) + '</div>' : '') +
+      (withSettings ? '<div class="en-act"><button type="button" class="b-replay" data-open-settings="1">⚙️ 설정에서 키 확인</button></div>' : '');
+    els.bubbles.appendChild(d);
+    scrollChat();
+    updateEmpty();
+  }
+
+  async function handleGeminiClip(clip, myTok) {
+    if (!state.session) return;
+    state.phase = 'translating';
+    state.interim = '';
+    updateAll();
+    const pair = state.pair;
+
+    let res;
+    try {
+      res = await E.geminiTranslate({ blob: clip.blob, mime: clip.mime, pair: pair, t0: clip.endedAt });
+    } catch (e) {
+      res = { ok: false, code: 'network', title: 'Gemini에 연결하지 못했어요', body: '잠시 후 다시 말해 주세요.', ms: 0 };
+    }
+
+    /* 그사이 세션이 껄거나 언어 쌍이 바뀌었으면 결과만 보여 주고 재생은 하지 않음 */
+    const stillOn = state.session && myTok === geminiToken && pair === state.pair;
+
+    if (!res || !res.ok) {
+      const code = (res && res.code) || 'network';
+      const title = (res && res.title) || 'Gemini 번역에 실패했어요';
+      const body = (res && res.body) || '잠시 후 다시 말해 주세요.';
+      addErrorBubble(title, body, code === 'auth' || code === 'nokey' || code === 'model');
+      toast(title);
+      if (state.session && myTok === geminiToken) {
+        if (code === 'auth' || code === 'nokey') {
+          state.session = false; state.phase = 'idle'; geminiToken++;
+          if (listener) { try { listener.stop(); } catch (e) {} listener = null; }
+          updateAll();
+        } else {
+          state.phase = 'listening';
+          if (listener) { try { listener.resume(); } catch (e) {} }
+          updateAll();
+        }
+      }
+      return;
+    }
+
+    const isKo = res.lang === 'ko';
+    const who = isKo ? 'me' : 'them';
+    const t = {
+      who: who, src: res.original, tr: res.translation,
+      pron: isKo ? (res.pron || '') : '',
+      ok: true, pending: false, ms: res.ms || 0, engine: 'Gemini',
+      cached: false, fallback: false, source: 'gemini', pair: pair, lang: res.lang, model: res.model || '', t: new Date()
+    };
+    attachBubble(t);
+    finishTurn(t);
+
+    const sayLang = who === 'me' ? pair : 'ko';
+    if (state.ttsAuto && t.tr) {
+      if (stillOn) { state.phase = 'speaking'; updateAll(); }
+      await speakSafe(t.tr, sayLang);
+    }
+    if (state.session && myTok === geminiToken) {
+      state.phase = 'listening';
+      updateAll();
+      if (listener) { try { listener.resume(); } catch (e) {} }
+    } else if (state.phase === 'speaking' || state.phase === 'translating') {
+      state.phase = state.session ? 'listening' : 'idle';
+      updateAll();
+    }
   }
 
   function onRecInterim(txt) {
@@ -593,6 +798,10 @@
       title = '이 언어의 음성 인식을 지원하지 않아요';
       body = '잠시 후 다시 시도하거나 데모로 체험해 보세요.';
       acts = '<button type="button" class="guide-btn" data-guide-act="retry">🎤 다시 시도</button><button type="button" class="guide-btn" data-guide-act="demo">🎬 데모 켜기</button>';
+    } else if (type === 'no-gemini-audio') {
+      title = '이 브라우저에서는 마이크 녹음을 쓸 수 없어요';
+      body = 'iPhone Safari(14.5 이상)·Chrome·Edge에서 AI 자동 감지를 쓸 수 있어요. 설정(⚙️)에서 Gemini 키를 지우면 0원 무료 모드로 돌아갑니다.';
+      acts = '<button type="button" class="guide-btn" data-guide-act="settings">⚙️ 설정 열기</button><button type="button" class="guide-btn" data-guide-act="demo">🎬 데모 켜기</button>';
     } else if (type === 'network') {
       title = '음성 인식 서버에 연결하지 못했어요';
       body = '인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
@@ -746,12 +955,29 @@
   }
 
   /* ───────────────────────── 설정·엔진 UI ───────────────────────── */
+  function engineRows() {
+    const g = E.engines.gemini;
+    const f = E.engines.free;
+    const on = state.engineMode === 'gemini';
+    const rows = [];
+    rows.push({
+      name: g.name, price: g.price, summary: g.summary, note: g.note,
+      active: on, soon: false, tag: on ? '사용 중' : '무료 키 필요'
+    });
+    rows.push({
+      name: f.name, price: f.price, summary: f.summary, note: f.note,
+      active: !on, soon: false, tag: on ? '자동 폴백' : '사용 중'
+    });
+    E.slots.forEach(function (s) {
+      rows.push({ name: s.name, price: s.price, summary: s.summary, note: s.note, active: false, soon: true, tag: s.tag });
+    });
+    return rows;
+  }
   function renderEngineUI() {
-    const free = E.engines.free;
-    const all = [free].concat(E.slots);
-    els.engineCards.innerHTML = all.map(function (e) {
-      const active = e.slot === 'active';
-      return '<div class="eng-card ' + (active ? 'active' : 'soon') + '">' +
+    const rows = engineRows();
+    els.engineCards.innerHTML = rows.map(function (e) {
+      const cls = e.active ? 'active' : (e.soon ? 'soon' : 'idle');
+      return '<div class="eng-card ' + cls + '">' +
         '<div class="eng-top"><span class="eng-name">' + esc(e.name) + '</span>' +
         '<span class="eng-tag">' + esc(e.tag) + '</span>' +
         '<span class="eng-price">' + esc(e.price) + '</span></div>' +
@@ -759,11 +985,114 @@
         '<div class="eng-note">' + esc(e.note) + '</div>' +
       '</div>';
     }).join('');
-    els.engineList.innerHTML = all.map(function (e) {
-      const rowCls = e.slot === 'active' ? 'active' : 'soon';
+    els.engineList.innerHTML = rows.map(function (e) {
+      const rowCls = e.active ? 'active' : (e.soon ? 'soon' : 'idle');
       return '<li class="eng-row ' + rowCls + '"><i class="eng-dot"></i><span>' + esc(e.name) + '</span>' +
         '<span class="er-tag">' + esc(e.tag) + '</span></li>';
     }).join('');
+  }
+
+  /* ───────────────────────── Gemini 무료 키 설정 (⚙️ 모달) ───────────────────────── */
+  function setKeyStatus(text, kind) {
+    if (!els.geminiKeyStatus) return;
+    els.geminiKeyStatus.textContent = text || '';
+    els.geminiKeyStatus.className = 'key-status' + (kind ? ' ' + kind : '');
+    els.geminiKeyStatus.hidden = !text;
+  }
+  function fillModelSelect() {
+    const sel = els.geminiModelSelect;
+    if (!sel) return;
+    const models = E.geminiModels();
+    sel.innerHTML = models.map(function (m) {
+      return '<option value="' + esc(m.id) + '">' + esc(m.label || m.id) + '</option>';
+    }).join('');
+    sel.value = window.TLTGemini ? window.TLTGemini.getModel() : E.geminiDefaultModel();
+  }
+  function refreshGeminiCard() {
+    const has = !!(window.TLTGemini && window.TLTGemini.hasKey());
+    if (els.geminiStateTag) {
+      els.geminiStateTag.textContent = has ? '✅ 연결됨' : '미연결';
+      els.geminiStateTag.className = 'gcard-tag' + (has ? ' on' : '');
+    }
+  }
+  function renderSettingsModal() {
+    if (!window.TLTGemini) return;
+    const k = window.TLTGemini.getKey();
+    els.geminiKeyInput.value = k;
+    els.geminiKeyInput.type = 'password';
+    els.geminiKeyToggle.setAttribute('aria-pressed', 'false');
+    els.geminiKeyToggle.textContent = '보기';
+    fillModelSelect();
+    refreshGeminiCard();
+    setKeyStatus(k ? '✅ 키가 저장돼 있어요 — 지금 AI 자동 감지로 동작 중' : '', k ? 'ok' : '');
+  }
+  function openSettings(focusKey) {
+    renderSettingsModal();
+    openModal('settingsModal');
+    if (focusKey) {
+      setTimeout(function () {
+        try { if (els.geminiCard && els.geminiCard.scrollIntoView) els.geminiCard.scrollIntoView({ block: 'start' }); els.geminiKeyInput.focus(); } catch (e) {}
+      }, 70);
+    }
+  }
+  function afterKeyChange() {
+    if (state.session) stopSession();
+    state.engineMode = geminiKeyPresent() ? 'gemini' : 'free';
+    renderEngineUI();
+    refreshGeminiCard();
+    updateAll();
+  }
+  function validKeyShape(k) { return /^[A-Za-z0-9_\-]{16,}$/.test(k); }
+  function saveGeminiKey() {
+    if (!window.TLTGemini) return;
+    const k = String(els.geminiKeyInput.value || '').trim().replace(/\s+/g, '');
+    if (!validKeyShape(k)) {
+      setKeyStatus('⚠ 키를 다시 확인해 주세요 — Google AI Studio에서 받은 AIza… 키를 붙여넣어 주세요.', 'warn');
+      toast('키 형식을 다시 확인해 주세요');
+      return;
+    }
+    els.geminiKeyInput.value = k;
+    window.TLTGemini.setKey(k);
+    afterKeyChange();
+    setKeyStatus('✅ 저장 완료 — 닫고 마이크를 누르면 ✨ AI 자동 감지가 시작돼요!', 'ok');
+    toast('Gemini 키를 저장했어요 — ✨ 동시 자동 감지 모드!');
+  }
+  function deleteGeminiKey() {
+    if (!window.TLTGemini) return;
+    window.TLTGemini.clearKey();
+    els.geminiKeyInput.value = '';
+    afterKeyChange();
+    setKeyStatus('키를 삭제했어요 — 0원 무료 모드(자동 핑퐁)로 돌아왔어요', 'warn');
+    toast('Gemini 키를 삭제했어요 — 무료 모드로 전환');
+  }
+  async function testGeminiKey() {
+    if (!window.TLTGemini) return;
+    const k = String(els.geminiKeyInput.value || '').trim().replace(/\s+/g, '');
+    if (!validKeyShape(k)) {
+      setKeyStatus('먼저 키를 붙여넣어 주세요.', 'warn');
+      return;
+    }
+    const model = els.geminiModelSelect.value || window.TLTGemini.getModel();
+    els.geminiTestBtn.disabled = true;
+    setKeyStatus('⏳ 연결 확인 중…', 'busy');
+    let r;
+    try { r = await E.engines.gemini.testConnection(k, model); }
+    catch (e) { r = { ok: false, code: 'network', title: '네트워크 오류', body: '인터넷 연결을 확인해 주세요.' }; }
+    els.geminiTestBtn.disabled = false;
+    if (r && r.ok) {
+      setKeyStatus('✅ 연결 성공! (' + (r.model || model) + ' 응답 확인' + (r.fellBack ? ' · 대체 모델 연결' : '') + ')', 'ok');
+      toast('✅ Gemini 연결 성공!');
+    } else {
+      setKeyStatus('❌ ' + ((r && r.title) || '연결 실패') + ((r && r.body) ? ' — ' + r.body : ''), 'err');
+      toast('❌ ' + ((r && r.title) || '연결 실패'));
+    }
+  }
+  function toggleKeyView() {
+    const inp = els.geminiKeyInput;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    els.geminiKeyToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+    els.geminiKeyToggle.textContent = show ? '숨기기' : '보기';
   }
   function setRotated(on) {
     state.rotated = !!on;
@@ -976,7 +1305,8 @@
     const days = ['일', '월', '화', '수', '목', '금', '토'];
     const dateStr = now.getFullYear() + '.' + (now.getMonth() + 1 < 10 ? '0' : '') + (now.getMonth() + 1) + '.' + (now.getDate() < 10 ? '0' : '') + now.getDate() + ' (' + days[now.getDay()] + ')  ' + fmtTime(now);
     ctx.font = '600 13.5px Pretendard'; ctx.fillStyle = '#8B96AA';
-    ctx.fillText('KO ⇄ ' + pair + '  ·  ' + dateStr + '  ·  무료 모드', PAD, y);
+    const modeLabel = state.engineMode === 'gemini' ? 'Gemini 자동 감지' : '무료 모드';
+    ctx.fillText('KO ⇄ ' + pair + '  ·  ' + dateStr + '  ·  ' + modeLabel, PAD, y);
 
     y += 20;
     const stats = [
@@ -1040,10 +1370,10 @@
     ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(W - PAD, y); ctx.stroke();
     y += 24;
     ctx.font = '700 11.5px Pretendard'; ctx.fillStyle = '#8B96AA';
-    ctx.fillText('Rocket Office · 무료 실시간 여행 통역 v3', PAD, y);
+    ctx.fillText('Rocket Office · 무료 실시간 여행 통역 v4', PAD, y);
     ctx.font = '600 11px Pretendard'; ctx.fillStyle = '#5E6879';
-    ctx.fillText('개인정보 0건 · Web Speech + 무료 번역 + 내장 사전', PAD, y + 18);
-    const stamp = 'tlt.app · v3';
+    ctx.fillText('개인정보 0건 · Gemini 동시 자동 감지 · 무료 폴백', PAD, y + 18);
+    const stamp = 'tlt.app · v4';
     ctx.font = '800 11px Pretendard'; ctx.fillStyle = '#6EA8FF';
     ctx.fillText(stamp, W - PAD - ctx.measureText(stamp).width, y);
 
@@ -1130,10 +1460,12 @@
     els.rotBtn.addEventListener('click', function () { vibe(8); setRotated(!state.rotated); });
     els.ttsBtn.addEventListener('click', function () { vibe(8); setTtsAuto(!state.ttsAuto); });
     els.historyBtn.addEventListener('click', function () { renderHistoryModal(); openModal('historyModal'); });
-    els.settingsBtn.addEventListener('click', function () { openModal('settingsModal'); });
+    els.settingsBtn.addEventListener('click', function () { openSettings(false); });
+    if (els.keyChip) els.keyChip.addEventListener('click', function () { vibe(6); openSettings(true); });
     els.micBtn.addEventListener('click', function () {
       vibe(8);
       hideGuide();
+      if (state.engineMode === 'gemini') { onGeminiMicTap(); return; }
       if (state.session) { stopSession(); return; }
       startSession();
     });
@@ -1149,10 +1481,13 @@
         startSession();
       } else if (act === 'demo') {
         openModal('demoModal');
+      } else if (act === 'settings') {
+        openSettings(false);
       }
     });
 
     els.bubbles.addEventListener('click', function (ev) {
+      if (ev.target.closest('[data-open-settings]')) { openSettings(true); return; }
       const b = ev.target.closest('[data-replay]');
       if (!b) return;
       onReplay(b);
@@ -1170,6 +1505,16 @@
     els.optRotate.addEventListener('click', function () { vibe(8); setRotated(!state.rotated); });
     els.optTts.addEventListener('click', function () { vibe(8); setTtsAuto(!state.ttsAuto); });
     els.optPron.addEventListener('click', function () { vibe(8); setPron(!state.pron); });
+
+    if (els.geminiKeyToggle) els.geminiKeyToggle.addEventListener('click', toggleKeyView);
+    if (els.geminiSaveBtn) els.geminiSaveBtn.addEventListener('click', saveGeminiKey);
+    if (els.geminiDeleteBtn) els.geminiDeleteBtn.addEventListener('click', deleteGeminiKey);
+    if (els.geminiTestBtn) els.geminiTestBtn.addEventListener('click', testGeminiKey);
+    if (els.geminiModelSelect) els.geminiModelSelect.addEventListener('change', function () {
+      if (!window.TLTGemini) return;
+      const m = window.TLTGemini.setModel(els.geminiModelSelect.value);
+      toast('Gemini 모델: ' + m);
+    });
 
     els.histCopyBtn.addEventListener('click', copyHistory);
     els.histClearBtn.addEventListener('click', function () {
@@ -1190,6 +1535,9 @@
   function init() {
     [
       'toast', 'topbar', 'pairSeg', 'rotBtn', 'ttsBtn', 'historyBtn', 'settingsBtn',
+      'aiBadge', 'keyChip', 'sideEngineTag',
+      'geminiCard', 'geminiStateTag', 'geminiKeyInput', 'geminiKeyToggle', 'geminiSaveBtn',
+      'geminiTestBtn', 'geminiDeleteBtn', 'geminiKeyStatus', 'geminiModelSelect',
       'chat', 'emptyState', 'emptyDemoBtn', 'bubbles', 'liveSlot', 'guideSlot',
       'micBtn', 'micLabel', 'turnChip', 'chipText',
       'demoGrid', 'demoGridMobile', 'demoGridHist', 'engineCards', 'engineList',
@@ -1199,8 +1547,11 @@
     ].forEach(function (id) { els[id] = $(id); });
 
     loadPrefs();
+    state.engineMode = geminiKeyPresent() ? 'gemini' : 'free';
     renderDemoButtons();
+    fillModelSelect();
     renderEngineUI();
+    refreshGeminiCard();
     bind();
 
     state.listenLang = 'ko';

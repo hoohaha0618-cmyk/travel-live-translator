@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>여행 실시간 통역 · Travel Live Translator (v3)</title>
-<meta name="description" content="0원 무료 실시간 여행 통역 v3 — 한 화면 대화형. 한국어로 말하면 일본어/영어로, 상대가 말하면 한국어로. 마이크 하나로 자동 핑퐁, 모든 말풍선에 원문·번역·발음, 180° 보기, 2× PNG 요약 카드.">
+<title>여행 실시간 통역 · Travel Live Translator (v4)</title>
+<meta name="description" content="0원 무료 실시간 여행 통역 v4 — Gemini 무료 키로 진짜 동시 자동 감지(한·일/한·영 섞어 말해도 자동 구분). 한 화면 대화형, 마이크 1개, 원문·번역·한글 발음, 180° 보기, 2× PNG 요약 카드.">
 <meta name="theme-color" content="#07090E">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -29,9 +29,12 @@
 
       <!-- 1) 상단 슬림 헤더 (1줄) -->
       <header class="topbar" id="topbar">
-        <div class="seg pair-seg" id="pairSeg" role="group" aria-label="언어 쌍 선택">
-          <button type="button" data-pair="ja" class="on" aria-pressed="true">한⇄일</button>
-          <button type="button" data-pair="en" aria-pressed="false">한⇄영</button>
+        <div class="top-left">
+          <div class="seg pair-seg" id="pairSeg" role="group" aria-label="언어 쌍 선택">
+            <button type="button" data-pair="ja" class="on" aria-pressed="true">한⇄일</button>
+            <button type="button" data-pair="en" aria-pressed="false">한⇄영</button>
+          </div>
+          <span class="ai-badge" id="aiBadge" hidden title="Gemini 무료 키 연결됨 · 동시 자동 감지"><i aria-hidden="true"></i>AI 자동</span>
         </div>
         <div class="top-actions">
           <button type="button" class="tbtn rot-btn" id="rotBtn" aria-pressed="false" title="상대가 읽을 일본어·영어를 180° 회전" aria-label="상대가 읽을 외국어 180도 회전">↻ 180°</button>
@@ -75,6 +78,9 @@
           <span class="chip-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <span id="chipText">지금: <b>🇰🇷 한국어</b> · 탭해서 전환</span>
         </button>
+        <button type="button" class="key-chip" id="keyChip" aria-label="Gemini 무료 키 넣기 · 동시 자동 감지">
+          <span>🔑 Gemini 무료 키 넣기 (동시 자동 감지)</span>
+        </button>
       </footer>
     </main>
 
@@ -85,9 +91,9 @@
           <svg viewBox="0 0 48 48" width="40" height="40"><rect width="48" height="48" rx="14" fill="#101624"/><path d="M11 18.5C11 15.46 13.46 13 16.5 13H27.5C30.54 13 33 15.46 33 18.5V21.5C33 24.54 30.54 27 27.5 27H21L15.2 31.3C14.4 31.9 13.3 31.3 13.3 30.3V26.6C11.9 25.7 11 24.2 11 22.5V18.5Z" fill="#6EA8FF"/><path d="M14 20H26M14 23.5H22" stroke="#0B1020" stroke-width="2.2" stroke-linecap="round"/><circle cx="33.5" cy="30.5" r="9.5" fill="#FFC46B"/><path d="M29.5 30.5L32.4 33.4L37.8 27.8" stroke="#1A1206" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         <div class="brand-text">
-          <div class="brand-kicker">TRAVEL LIVE TRANSLATOR · V3</div>
+          <div class="brand-kicker">TRAVEL LIVE TRANSLATOR · V4</div>
           <h1>여행 실시간 통역 <span class="free-pill">0원 무료</span></h1>
-          <p>한 화면에 대화가 흐르듯 쌓이고, <b>마이크 하나</b>로 한국어 ↔ 일본어/영어가 <b>자동 핑퐁</b>됩니다.</p>
+          <p><b>Gemini 무료 키</b>를 넣으면 한국어·일본어를 섞어 말해도 <b>자동으로 구분</b>해 통역하고, 키가 없으면 <b>0원 무료 자동 핑퐁</b>으로 동작합니다.</p>
         </div>
       </header>
 
@@ -99,22 +105,22 @@
       <section class="side-card">
         <div class="side-h"><span>🧭 이렇게 써요</span></div>
         <ol class="steps">
-          <li>위에서 <b>한⇄일</b> 또는 <b>한⇄영</b>을 고르고 <b>큰 마이크</b>를 누르면 <b>🇰🇷 한국어</b>로 듣기 시작해요.</li>
-          <li>한 문장이 끝나면 번역과 함께 <b>자동으로 🇯🇵 일본어(🇺🇸 영어)</b> 듣기로 넘어가고, 상대가 말하면 다시 한국어로 돌아와요.</li>
-          <li>모든 말풍선에 <b>원문 + 번역 + 한글 발음</b>이 함께 남아요. 폰을 눕힐 때는 <b>↻ 180°</b>로 상대가 읽을 외국어를 뒤집어요.</li>
+          <li><b>Gemini 무료 키</b>를 ⚙️ 설정에 넣으면 <b>✨ AI 자동 감지</b>가 켜져요. 큰 마이크를 누르고 <b>한국어·일본어를 섞어 말해도</b> 말을 멈추면 약 0.9초 뒤 자동으로 번역돼요.</li>
+          <li>키가 없으면 <b>0원 무료 모드</b>: 위에서 <b>한⇄일</b> 또는 <b>한⇄영</b>을 고르고 마이크를 누르면 한 문장이 끝날 때마다 <b>자동 핑퐁</b>으로 언어가 바뀝니다.</li>
+          <li>모든 말풍선에 <b>원문 + 번역 + 한글 발음</b>이 함께 남고, <b>↻ 180°</b>로 상대가 읽을 외국어를 뒤집을 수 있어요.</li>
         </ol>
       </section>
 
       <section class="side-card engine-card">
-        <div class="side-h"><span>⚙️ 엔진 상태</span><span class="engine-tag active">무료 모드 · 0원 사용 중</span></div>
+        <div class="side-h"><span>⚙️ 엔진 상태</span><span class="engine-tag active" id="sideEngineTag">무료 모드 · 0원 사용 중</span></div>
         <ul class="engine-list" id="engineList"><!-- JS 렌더 --></ul>
         <p class="side-note">통역 전용 역할 고정(딴소리 방지) · 되울림 방지(음성 재생 중 마이크 자동 일시정지) · 개인정보 수집 0건</p>
       </section>
 
       <footer class="side-foot">
-        <span>Rocket Office signature demo · 무료 실시간 여행 통역 v3</span>
+        <span>Rocket Office signature demo · 무료 실시간 여행 통역 v4</span>
         <span class="foot-dot"></span>
-        <span>개인정보 0건 · API 키 0개</span>
+        <span>개인정보 0건 · 내 API 키는 내 폰에만</span>
       </footer>
     </aside>
   </div>
@@ -131,9 +137,33 @@
       <button type="button" class="close-btn" data-close="settingsModal" aria-label="닫기">✕</button>
     </div>
     <div class="sheet-body">
+      <section class="gcard" id="geminiCard" aria-label="Gemini 동시 자동 감지 무료 키 설정">
+        <div class="gcard-head">
+          <div class="gcard-title">✨ Gemini 동시 자동 감지 <span class="gcard-pill">무료 키</span></div>
+          <span class="gcard-tag" id="geminiStateTag">미연결</span>
+        </div>
+        <p class="gcard-desc">마이크로 들은 말을 Gemini가 직접 듣고 <b>한국어·일본어를 스스로 구분</b>해 원문·번역·한글 발음까지 한 번에 돌려줘요. 말을 멈추면 약 <b>0.9초 뒤 자동 전송</b>됩니다.</p>
+        <div class="key-row">
+          <input type="password" id="geminiKeyInput" class="key-input" placeholder="AIza… 무료 API 키 붙여넣기" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Gemini API 키">
+          <button type="button" class="key-eye" id="geminiKeyToggle" aria-pressed="false" aria-label="키 보기">보기</button>
+        </div>
+        <div class="key-btns">
+          <button type="button" class="gbtn primary" id="geminiSaveBtn">저장</button>
+          <button type="button" class="gbtn" id="geminiTestBtn">연결 테스트</button>
+          <button type="button" class="gbtn danger" id="geminiDeleteBtn">삭제</button>
+        </div>
+        <div class="key-status" id="geminiKeyStatus" role="status" aria-live="polite"></div>
+        <div class="model-row">
+          <label for="geminiModelSelect">모델</label>
+          <select id="geminiModelSelect" class="model-select" aria-label="Gemini 모델 선택"></select>
+        </div>
+        <a class="gcard-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio에서 무료 키 발급 →</a>
+        <p class="gcard-note">키는 이 폰 브라우저(localStorage)에만 저장되며 외부 서버·GitHub로 절대 전송되지 않아요.</p>
+      </section>
+
       <h3 class="sec-title">번역 엔진</h3>
       <div class="engine-cards" id="engineCards"><!-- JS 렌더 --></div>
-      <p class="engine-upgrade" id="engineUpgrade">현재 0원 무료(자동 핑퐁) · 추후 Gemini Live 연결 시 터치 0회 동시 자동 감지 지원 예정</p>
+      <p class="engine-upgrade" id="engineUpgrade">⚙️ 여기서 Gemini 무료 키를 저장하면 바로 <b>AI 자동 감지</b>로 전환돼요. 키가 없으면 0원 무료(자동 핑퐁 + 내장 사전 71문장)로 동작합니다.</p>
 
       <h3 class="sec-title">화면 · 음성</h3>
       <div class="opt-list">
@@ -152,7 +182,7 @@
       <p class="fine">무료 모드는 공개 번역 서버(Google 공개 번역 → MyMemory)를 사용해 하루 익명 사용량 제한이 있을 수 있으며, 응답이 없으면 내장 여행 사전(71문장 · 발음 포함)으로 자동 폴백합니다. 통역 외의 대화는 하지 않는 역할 고정 계약을 사용합니다.</p>
     </div>
     <div class="sheet-foot">
-      <span>Rocket Office · 여행 실시간 통역 v3</span>
+      <span>Rocket Office · 여행 실시간 통역 v4</span>
       <button type="button" class="primary-btn" data-close="settingsModal">닫기</button>
     </div>
   </div>
@@ -207,6 +237,7 @@
 
 <script src="js/phrases.js"></script>
 <script src="js/japron.js"></script>
+<script src="js/gemini.js"></script>
 <script src="js/engines.js"></script>
 <script src="js/app.js"></script>
 </body>
