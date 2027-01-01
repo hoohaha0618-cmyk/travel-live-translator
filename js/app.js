@@ -53,14 +53,19 @@
   /* ───────────────────────── 저장/복원 ───────────────────────── */
   function loadPrefs() {
     try {
-      const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+      // v2 저장값이 없으면 v1 저장값(언어 쌍 포함)을 그대로 이어받는다
+      let raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) raw = localStorage.getItem('tlt-prefs-v1');
+      const p = JSON.parse(raw || '{}');
       if (p.pair === 'en' || p.pair === 'ja') state.pair = p.pair;
       if (typeof p.rotated === 'boolean') state.rotated = p.rotated;
       if (typeof p.ttsAuto === 'boolean') state.ttsAuto = p.ttsAuto;
       if (typeof p.pron === 'boolean') state.pron = p.pron;
     } catch (e) {}
     try {
-      const h = JSON.parse(localStorage.getItem(HIST_KEY) || '[]');
+      let hraw = localStorage.getItem(HIST_KEY);
+      if (!hraw) hraw = localStorage.getItem('tlt-history-v1');
+      const h = JSON.parse(hraw || '[]');
       if (Array.isArray(h)) {
         state.history = h.filter(function (t) { return t && (t.who === 'them' || t.who === 'me'); }).map(function (t) {
           t.t = t.t ? new Date(t.t) : new Date();
@@ -1244,6 +1249,14 @@
     initOrientationWatch();
 
     if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+      // 새 버전 서비스 워커가 활성화되면(이전 버전을 쓰던 사용자) 한 번만 자동 새로고침 → 새로고침 없이도 최신본
+      const hadController = !!navigator.serviceWorker.controller;
+      let swReloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController || swReloaded) return;
+        swReloaded = true;
+        try { location.reload(); } catch (e) {}
+      });
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function (reg) {
           try { reg.update(); } catch (e) {}
