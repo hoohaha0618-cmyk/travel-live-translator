@@ -1,12 +1,17 @@
-/* Travel Live Translator — 앱 컨트롤러 v2
- * 무료 모드(0원): Web Speech 실시간 자막 → 무료 공개 번역(Google·MyMemory) → 지연시간(ms) → 하단 '바로 말해보기' 추천
- * v2: 수기 입력줄 제거(음성 중심 초간단 3단 UI) · 일본어 음성 인식 BCP-47(ja-JP) · JA 데모 자막 스트리밍 · 번역 실패 표시
+/* Travel Live Translator — 앱 컨트롤러 v3
+ * 단일 대화 화면 + 큰 마이크 1개 + 자동 핑퐁(한국어 → 일본어/영어 → 한국어)
+ * - 모든 말풍선에 원문 + 번역 + (일본어면) 한글 발음 가이드
+ * - 언어 쌍은 상단 한⇄일 / 한⇄영 두 개만
+ * - 180° 는 상대가 읽을 외국어(일본어/영어) 텍스트만 뒤집기
+ * - 말하는 중(interim) 라이브 말풍선 → 확정되면 번역 채움(⚡ ms)
+ * - 번역 체인(Google → MyMemory → 내장 71문장) · BCP-47 고정 · iOS TTS 안전 · 2× PNG 요약 카드
  */
 (function () {
   'use strict';
 
   const P = window.TLTPhrases;
   const E = window.TLTEngines;
+  const jaPron = window.TLTJaPron;
   const $ = function (id) { return document.getElementById(id); };
   const esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -16,56 +21,88 @@
   const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   const vibe = function (ms) { try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) {} };
 
-  const PREFS_KEY = 'tlt-prefs-v2';
-  const HIST_KEY = 'tlt-history-v2';
+  const PREFS_KEY = 'tlt-prefs-v3';
+  const HIST_KEY = 'tlt-history-v3'; /* v3: 새 저장 키로 깨끗한 첫 화면 (v1/v2 테스트 기록과 분리) */
   const MAX_HIST = 200;
 
   const LANGS = {
-    en: { code: 'en', tag: 'EN', name: '영어', rec: 'en-US', tts: 'en-US', idleBig: 'Say something!', idleSub: '마이크를 누르고 말해 보세요' },
-    ja: { code: 'ja', tag: 'JA', name: '일본어', rec: 'ja-JP', tts: 'ja-JP', idleBig: 'どうぞ、お話しください。', idleSub: '마이크를 누르고 말해 보세요' }
+    ko: { code: 'ko', tag: 'KO', flag: '🇰🇷', name: '한국어', bcp: 'ko-KR', prompt: '한국어로 말해 주세요…' },
+    ja: { code: 'ja', tag: 'JA', flag: '🇯🇵', name: '일본어', bcp: 'ja-JP', prompt: '日本語でお話しください…' },
+    en: { code: 'en', tag: 'EN', flag: '🇺🇸', name: '영어', bcp: 'en-US', prompt: 'Please speak in English…' }
   };
 
   const state = {
-    pair: 'en',
+    pair: 'ja',            /* 'ja' | 'en' */
     rotated: false,
     ttsAuto: true,
     pron: true,
-    speaker: 'them',       // them | me
-    micOn: false,
-    category: 'general',
-    currentSuggestions: [],
-    cardIndex: 0,
-    partner: { mode: 'idle' },
-    lastFinal: null,
-    lastFinalRes: null,
+    listenLang: 'ko',      /* 'ko' | 'them' */
+    session: false,        /* 마이크 세션 켜짐 여부 (자동 핑퐁 지속) */
+    phase: 'idle',         /* idle | listening | translating | speaking */
+    interim: '',
     history: []
   };
 
   const els = {};
-  const recs = { them: null, me: null };
-
+  const turnMap = new Map();
+  const uid = Math.random().toString(36).slice(2, 7);
+  let turnSeq = 0;
+  let rec = null;
   let ttsPlaying = false;
   let ttsToken = 0;
+  let turnBusy = false;
   let demo = { active: false, id: null, step: 0, token: 0, timer: null };
+  let demoInterim = null;
+  let liveKey = '';
   let flatHinted = false;
   let clearArmed = 0;
+  let scrollPending = false;
+
+  /* ───────────────────────── 유틸 ───────────────────────── */
+  function pairLang() { return LANGS[state.pair]; }
+  function listenCode() { return state.listenLang === 'ko' ? 'ko' : state.pair; }
+  function oppositeLang(l) { return l === 'ko' ? 'them' : 'ko'; }
+  function langLabel(code) { return LANGS[code].flag + ' ' + LANGS[code].name; }
+  function fmtTime(d) {
+    const dt = d instanceof Date ? d : new Date(d);
+    const p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p2(dt.getHours()) + ':' + p2(dt.getMinutes());
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { els.toast.classList.remove('show'); }, 2400);
+  }
+  function scrollChat() {
+    if (scrollPending) return;
+    scrollPending = true;
+    requestAnimationFrame(function () {
+      scrollPending = false;
+      els.chat.scrollTop = els.chat.scrollHeight;
+    });
+  }
 
   /* ───────────────────────── 저장/복원 ───────────────────────── */
   function loadPrefs() {
     try {
-      // v2 저장값이 없으면 v1 저장값(언어 쌍 포함)을 그대로 이어받는다
-      let raw = localStorage.getItem(PREFS_KEY);
-      if (!raw) raw = localStorage.getItem('tlt-prefs-v1');
-      const p = JSON.parse(raw || '{}');
-      if (p.pair === 'en' || p.pair === 'ja') state.pair = p.pair;
-      if (typeof p.rotated === 'boolean') state.rotated = p.rotated;
-      if (typeof p.ttsAuto === 'boolean') state.ttsAuto = p.ttsAuto;
-      if (typeof p.pron === 'boolean') state.pron = p.pron;
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (!raw) {
+        /* v3 설정이 없으면 v2에서 고른 언어 쌍만 이어받는다 (기록은 tlt-history-v3로 새로 시작) */
+        const old = JSON.parse(localStorage.getItem('tlt-prefs-v2') || 'null');
+        if (old && (old.pair === 'ja' || old.pair === 'en')) state.pair = old.pair;
+      } else {
+        const p = JSON.parse(raw) || {};
+        if (p.pair === 'ja' || p.pair === 'en') state.pair = p.pair;
+        if (typeof p.rotated === 'boolean') state.rotated = p.rotated;
+        if (typeof p.ttsAuto === 'boolean') state.ttsAuto = p.ttsAuto;
+        if (typeof p.pron === 'boolean') state.pron = p.pron;
+      }
     } catch (e) {}
     try {
-      let hraw = localStorage.getItem(HIST_KEY);
-      if (!hraw) hraw = localStorage.getItem('tlt-history-v1');
-      const h = JSON.parse(hraw || '[]');
+      const h = JSON.parse(localStorage.getItem(HIST_KEY) || '[]');
       if (Array.isArray(h)) {
         state.history = h.filter(function (t) { return t && (t.who === 'them' || t.who === 'me'); }).map(function (t) {
           t.t = t.t ? new Date(t.t) : new Date();
@@ -84,156 +121,196 @@
   function saveHistory() {
     try {
       const arr = state.history.slice(-MAX_HIST).map(function (t) {
-        return { who: t.who, src: t.src, tr: t.tr, pron: t.pron || '', ok: t.ok, ms: t.ms, engine: t.engine, cached: t.cached, fallback: t.fallback, source: t.source, pair: t.pair, t: t.t instanceof Date ? t.t.toISOString() : t.t };
+        return {
+          who: t.who, src: t.src, tr: t.tr, pron: t.pron || '', ok: t.ok, ms: t.ms, engine: t.engine,
+          cached: !!t.cached, fallback: !!t.fallback, source: t.source, pair: t.pair,
+          t: t.t instanceof Date ? t.t.toISOString() : t.t
+        };
       });
       localStorage.setItem(HIST_KEY, JSON.stringify(arr));
     } catch (e) {}
   }
 
-  /* ───────────────────────── 유틸 UI ───────────────────────── */
-  let toastTimer = null;
-  function toast(msg) {
-    els.toast.textContent = msg;
-    els.toast.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { els.toast.classList.remove('show'); }, 2400);
+  /* ───────────────────────── 말풍선 렌더 ───────────────────────── */
+  function turnInner(t) {
+    const pair = t.pair || state.pair;
+    const F = LANGS[pair] || LANGS.ja;
+    const isMe = t.who === 'me';
+    const whoL = isMe ? LANGS.ko : F;
+    const pending = !!t.pending;
+    const failed = !pending && t.ok === false;
+    const time = fmtTime(t.t);
+
+    let badge;
+    if (pending) {
+      badge = '<span class="b-badge pending">⚡ 번역 중…</span>';
+    } else if (failed) {
+      badge = '<span class="b-badge err">⚠ 번역 실패</span>';
+    } else if (t.source === 'suggestion') {
+      badge = '<span class="b-badge preset">💡 표현 · 즉시</span>';
+    } else {
+      const cls = t.fallback ? 'fb' : 'ok';
+      badge = '<span class="b-badge ' + cls + '">⚡ ' + (t.ms || 0) + 'ms · ' + esc(t.engine || '무료') + (t.cached ? ' · 캐시' : '') + '</span>';
+    }
+
+    let srcHtml = '';
+    let trHtml = '';
+    let pronHtml = '';
+    if (isMe) {
+      srcHtml = '<div class="b-src">' + esc(t.src) + '</div>';
+      if (pending) trHtml = '<div class="b-tr pending">번역 중…</div>';
+      else if (failed) trHtml = '<div class="b-tr">번역하지 못했어요</div>';
+      else trHtml = '<div class="b-tr foreign" data-lang="' + F.code + '">' + esc(t.tr) + '</div>';
+      if (!pending && !failed && pair === 'ja' && state.pron) {
+        const p = t.pron || (jaPron ? jaPron(t.tr) : '');
+        if (p) pronHtml = '<div class="b-pron">🔤 ' + esc(p) + '</div>';
+      }
+    } else {
+      srcHtml = '<div class="b-src foreign" data-lang="' + F.code + '">' + esc(t.src) + '</div>';
+      if (pending) trHtml = '<div class="b-tr pending">번역 중…</div>';
+      else if (failed) trHtml = '<div class="b-tr">번역하지 못했어요 — 원문만 표시해요</div>';
+      else trHtml = '<div class="b-tr">' + esc(t.tr) + '</div>';
+    }
+
+    let replay = '';
+    if (!pending && !failed && t.tr) {
+      const sayLang = isMe ? pair : 'ko';
+      replay = '<button type="button" class="b-replay" data-replay="' + esc(t.id) + '" data-lang="' + sayLang + '" aria-label="번역 다시 듣기">🔊 다시 듣기</button>';
+    }
+
+    return '<div class="b-top"><span class="b-tag">' + whoL.flag + (isMe ? ' 내가 한 말' : ' 상대가 한 말') + '</span><span class="b-time">' + time + '</span></div>' +
+      srcHtml + trHtml + pronHtml +
+      '<div class="b-foot">' + badge + replay + '</div>';
   }
-  function fmtTime(d) {
-    const dt = d instanceof Date ? d : new Date(d);
-    const p2 = function (n) { return (n < 10 ? '0' : '') + n; };
-    return p2(dt.getHours()) + ':' + p2(dt.getMinutes()) + ':' + p2(dt.getSeconds());
+  function bubbleClass(t) {
+    return 'bubble ' + (t.who === 'me' ? 'me' : 'them') + (!t.pending && t.ok === false ? ' fail' : '');
   }
-  function addFeedNote(text) {
+  function createTurnEl(t) {
+    const d = document.createElement('article');
+    d.className = bubbleClass(t);
+    d.dataset.id = t.id;
+    d.innerHTML = turnInner(t);
+    return d;
+  }
+  function updateTurnEl(t) {
+    const el = els.bubbles.querySelector('[data-id="' + t.id + '"]');
+    if (!el) return;
+    el.className = bubbleClass(t);
+    el.innerHTML = turnInner(t);
+    scrollChat();
+  }
+  function attachBubble(t) {
+    t.id = 't' + uid + '_' + (++turnSeq);
+    t.t = t.t || new Date();
+    turnMap.set(t.id, t);
+    els.bubbles.appendChild(createTurnEl(t));
+    scrollChat();
+    updateEmpty();
+  }
+  function finishTurn(t) {
+    state.history.push(t);
+    if (state.history.length > MAX_HIST) state.history = state.history.slice(-MAX_HIST);
+    saveHistory();
+    scrollChat();
+    updateEmpty();
+  }
+  function addNote(text) {
     const n = document.createElement('div');
     n.className = 'feed-note';
     n.textContent = text;
-    els.feed.appendChild(n);
-    scrollFeed();
+    els.bubbles.appendChild(n);
+    scrollChat();
   }
-  function scrollFeed() {
-    requestAnimationFrame(function () { els.feed.scrollTop = els.feed.scrollHeight; });
-  }
-
-  /* ───────────────────────── 상대방 화면 렌더 ───────────────────────── */
-  function sizeClass(text) {
-    const n = String(text || '').length;
-    if (n <= 30) return 'p-s';
-    if (n <= 60) return 'p-m';
-    if (n <= 92) return 'p-l';
-    return 'p-xl';
+  function updateEmpty() {
+    const hasBubbles = els.bubbles.childElementCount > 0;
+    els.emptyState.hidden = hasBubbles || state.session || demo.active;
   }
 
-  function renderPartner() {
-    const p = state.partner || { mode: 'idle' };
-    const L = LANGS[state.pair];
-    let kicker = '', mainHtml = '', subHtml = '', footL = '', footR = 'KO ⇄ ' + L.tag;
-    let listening = false;
-
-    if (p.mode === 'listening') {
-      listening = true;
-      if (p.listeningSpeaker === 'them') {
-        kicker = '<span class="p-wave"><i></i><i></i><i></i><i></i></span> 듣는 중 · ' + L.tag;
-        if (p.interim) {
-          mainHtml = '<div class="p-main ' + sizeClass(p.interim) + ' p-interim">' + esc(p.interim) + '</div>';
-          subHtml = '<div class="p-sub">말하는 대로 자막이 흐릅니다</div>';
-        } else if (state.lastFinal) {
-          mainHtml = '<div class="p-main ' + sizeClass(state.lastFinal.langText) + '">' + esc(state.lastFinal.langText) + '</div>';
-          subHtml = '<div class="p-sub">' + esc(state.lastFinal.koText) + '</div>';
-        } else {
-          mainHtml = '<div class="p-main p-s p-ghost">…</div>';
-          subHtml = '<div class="p-sub">말하는 대로 자막이 흐릅니다</div>';
-        }
-        footL = '듣는 중…';
+  /* ───────────────────────── 라이브(말하는 중) 말풍선 ───────────────────────── */
+  function renderLive() {
+    let code = null;
+    let text = '';
+    if (demo.active && demoInterim !== null) {
+      code = state.pair;
+      text = demoInterim;
+    } else if (state.session && state.phase === 'listening') {
+      code = listenCode();
+      text = state.interim;
+    }
+    if (!code || !LANGS[code]) {
+      if (liveKey) { els.liveSlot.innerHTML = ''; liveKey = ''; }
+      return;
+    }
+    const L = LANGS[code];
+    const isMe = code === 'ko';
+    const key = code + '|' + (isMe ? 'me' : 'them');
+    if (key !== liveKey) {
+      els.liveSlot.innerHTML = '<article class="bubble live ' + (isMe ? 'me' : 'them') + '">' +
+        '<div class="b-top"><span class="b-tag"><span class="b-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span> ' + L.flag + ' ' + L.name + ' 듣는 중</span></div>' +
+        '<div class="b-live-text" id="liveText"></div></article>';
+      liveKey = key;
+    }
+    const el = $('liveText');
+    if (el) {
+      if (text) {
+        el.className = 'b-live-text interim' + (isMe ? '' : ' foreign');
+        el.dataset.lang = L.code;
+        el.textContent = text;
       } else {
-        kicker = '<span class="p-wave"><i></i><i></i><i></i><i></i></span> 내 말 듣는 중 · KO';
-        const prev = state.lastFinal;
-        if (prev) {
-          mainHtml = '<div class="p-main ' + sizeClass(prev.langText) + '">' + esc(prev.langText) + '</div>';
-          subHtml = '<div class="p-sub">' + esc(prev.koText) + '</div>';
-        } else {
-          mainHtml = '<div class="p-main p-s p-ghost">…</div>';
-          subHtml = '<div class="p-sub">한국어로 말하면 ' + L.name + '로 번역됩니다</div>';
-        }
-        footL = '한국어 → ' + L.name;
+        el.className = 'b-live-text placeholder';
+        el.removeAttribute('data-lang');
+        el.textContent = isMe ? L.prompt : L.prompt;
       }
-    } else if (p.mode === 'pending') {
-      kicker = '<span class="p-wave"><i></i><i></i><i></i><i></i></span> 번역 중…';
-      mainHtml = '<div class="p-main ' + sizeClass(p.langText) + '">' + esc(p.langText) + '</div>';
-      subHtml = '<div class="p-sub">번역하는 중…</div>';
-      footL = '무료 번역';
-    } else if (p.mode === 'final') {
-      const res = p.res || {};
-      const failed = res.ok === false;
-      kicker = failed ? '⚠ 번역 실패 · 원문만 표시' : (p.kind === 'them' ? ('상대가 한 말 · ' + L.tag) : ('내 대답 · 번역 · ' + L.tag));
-      mainHtml = '<div class="p-main ' + sizeClass(p.langText) + '">' + esc(p.langText) + '</div>';
-      subHtml = p.koText ? '<div class="p-sub">' + esc(p.koText) + '</div>' : '';
-      footL = failed ? '번역 응답 없음 — 원문만 표시' : ('⚡ ' + (res.ms != null ? res.ms : (res.elapsedMs || 0)) + 'ms · ' + (res.engine || '무료') + (res.cached ? ' · 캐시' : ''));
-    } else {
-      kicker = '상대방에게 보여 줄 문장이 여기에 크게 나와요';
-      mainHtml = '<div class="p-main p-s p-idle-big">' + esc(L.idleBig) + '</div>';
-      subHtml = '<div class="p-sub">' + esc(L.idleSub) + '</div>';
-      footL = '🎬 데모로 바로 체험';
     }
-
-    els.partnerBody.innerHTML = '<div class="p-kicker">' + kicker + '</div>' + mainHtml + subHtml;
-    els.partnerFoot.innerHTML = '<span>' + esc(footL) + '</span><span>' + esc(footR) + '</span>';
-    els.partnerStage.classList.toggle('listening', listening);
-    els.partnerSrcBadge.hidden = !(p.mode === 'final' && p.kind === 'me');
-    els.partnerLangPill.textContent = L.tag;
+    scrollChat();
   }
 
-  function setPartnerFinal(kind, langText, koText, res) {
-    state.lastFinal = { kind: kind, langText: langText, koText: koText };
-    state.lastFinalRes = res || {};
-    state.partner = { mode: 'final', kind: kind, langText: langText, koText: koText, res: res || {} };
-    renderPartner();
-  }
-
-  /* ───────────────────────── 지연시간 배지 ───────────────────────── */
-  function setLatency(stateName, ms) {
-    els.latencyBadge.dataset.state = stateName;
-    if (stateName === 'live') {
-      els.latencyVal.textContent = '···';
-      els.latencyBadge.title = '무료 번역 응답을 기다리는 중';
-    } else if (stateName === 'error') {
-      els.latencyVal.textContent = '실패';
-      els.latencyBadge.title = '번역 실패 — 마지막 시도 ' + (ms || 0) + 'ms';
-    } else if (typeof ms === 'number') {
-      els.latencyVal.textContent = String(ms);
-      els.latencyBadge.title = '마지막 번역 지연시간 ' + ms + 'ms';
-    } else {
-      els.latencyVal.textContent = '—';
+  /* ───────────────────────── UI 갱신 ───────────────────────── */
+  function updateMicUI() {
+    const btn = els.micBtn;
+    let st = 'idle';
+    let lbl = '듣기 시작';
+    let aria = '듣기 시작';
+    if (state.session) {
+      if (state.phase === 'listening') { st = 'on'; lbl = '듣는 중…'; aria = '듣기 멈추기'; }
+      else if (state.phase === 'translating') { st = 'busy'; lbl = '번역 중…'; aria = '듣기 멈추기'; }
+      else { st = 'busy'; lbl = '재생 중…'; aria = '듣기 멈추기'; }
     }
+    btn.dataset.state = st;
+    btn.setAttribute('aria-pressed', state.session ? 'true' : 'false');
+    btn.setAttribute('aria-label', aria);
+    els.micLabel.textContent = lbl;
   }
-  function updateLatencyFromRes(res) {
-    if (!res) return;
-    if (res.ok === false) {
-      setLatency('error', res.elapsedMs);
-    } else if (res.fallback) {
-      setLatency('fallback', res.elapsedMs);
-    } else {
-      setLatency('ok', res.elapsedMs);
-    }
+  function updateChip() {
+    const c = listenCode();
+    const L = LANGS[c];
+    let html;
+    if (state.session && state.phase === 'listening') html = '지금: <b>' + L.flag + ' ' + L.name + '</b> 듣는 중';
+    else if (state.session) html = '지금: <b>' + L.flag + ' ' + L.name + '</b> 준비 중';
+    else html = '지금: <b>' + L.flag + ' ' + L.name + '</b> · 탭해서 전환';
+    els.chipText.innerHTML = html;
+    els.turnChip.classList.toggle('on', state.session && state.phase === 'listening');
+    els.turnChip.setAttribute('aria-label', '듣는 언어 바꾸기. 지금 ' + L.name);
+    els.turnChip.title = '듣는 언어 바꾸기 (지금: ' + L.name + ')';
   }
-
-  /* ───────────────────────── 음성 출력 (되울림 방지) ───────────────────────── */
-  function pauseMicForTTS() {
-    ['them', 'me'].forEach(function (k) {
-      if (recs[k] && recs[k].isRunning && recs[k].isRunning()) { try { recs[k].abort(); } catch (e) {} }
+  function updateAll() {
+    els.pairSeg.querySelectorAll('button').forEach(function (b) {
+      const on = b.dataset.pair === state.pair;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    if (state.partner.mode === 'listening') {
-      if (state.lastFinal) {
-        state.partner = { mode: 'final', kind: state.lastFinal.kind, langText: state.lastFinal.langText, koText: state.lastFinal.koText, res: state.lastFinalRes || {} };
-        renderPartner();
-      } else {
-        state.partner = { mode: 'idle' };
-        renderPartner();
-      }
-    }
+    els.rotBtn.setAttribute('aria-pressed', state.rotated ? 'true' : 'false');
+    els.ttsBtn.setAttribute('aria-pressed', state.ttsAuto ? 'true' : 'false');
+    els.optRotate.setAttribute('aria-pressed', state.rotated ? 'true' : 'false');
+    els.optTts.setAttribute('aria-pressed', state.ttsAuto ? 'true' : 'false');
+    els.optPron.setAttribute('aria-pressed', state.pron ? 'true' : 'false');
+    els.chat.classList.toggle('rot180', state.rotated);
+    updateMicUI();
+    updateChip();
+    updateEmpty();
   }
-  function resumeMicAfterTTS() {
-    if (state.micOn && !ttsPlaying) startRec(state.speaker, true);
-  }
+
+  /* ───────────────────────── 음성 출력 (되울림 방지 + iOS Safari 안전) ───────────────────────── */
   async function speakSafe(text, lang, opts) {
     if (!text) return false;
     if (!E.supportsTTS()) {
@@ -242,97 +319,128 @@
     }
     const token = ++ttsToken;
     ttsPlaying = true;
-    pauseMicForTTS();
+    abortRec();
     try {
-      const ok = await E.speak(text, lang, opts);
-      return ok;
+      return await E.speak(text, lang, opts);
     } finally {
-      if (token === ttsToken) {
-        ttsPlaying = false;
-        resumeMicAfterTTS();
-      }
+      if (token === ttsToken) ttsPlaying = false;
+    }
+  }
+  async function onReplay(btn) {
+    const t = turnMap.get(btn.dataset.replay);
+    if (!t || !t.tr) return;
+    vibe(6);
+    const wasListening = state.session && state.phase === 'listening';
+    if (wasListening) { state.phase = 'speaking'; updateAll(); renderLive(); }
+    btn.classList.add('playing');
+    await speakSafe(t.tr, btn.dataset.lang, { explicit: true });
+    btn.classList.remove('playing');
+    if (state.session && state.phase === 'speaking') {
+      state.phase = 'listening';
+      state.interim = '';
+      startRecognition();
+    } else {
+      updateAll();
     }
   }
 
-  /* ───────────────────────── 음성 인식 (BCP-47 언어 태그) ───────────────────────── */
-  function recLangFor(spk) {
-    return spk === 'them' ? LANGS[state.pair].rec : 'ko-KR';
-  }
-  function ensureRec(spk) {
-    const lang = recLangFor(spk);
-    if (recs[spk] && recs[spk].__lang === lang) return recs[spk];
-    const old = recs[spk];
-    if (old) { try { old.abort(); } catch (e) {} recs[spk] = null; }
+  /* ───────────────────────── 음성 인식 (BCP-47 고정, 한 문장씩) ───────────────────────── */
+  function ensureRec(tag) {
+    if (rec && rec.__tag === tag) return rec;
+    if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
     const r = E.createRecognizer({
-      lang: lang,
-      onInterim: function (txt) { onRecInterim(spk, txt); },
-      onFinal: function (txt) { onRecFinal(spk, txt); },
-      onError: function (err) { onRecError(spk, err); },
-      onEnd: function () { updateMicUI(); }
+      lang: tag,
+      continuous: false,
+      autoRestart: false,
+      onInterim: onRecInterim,
+      onFinal: onRecFinal,
+      onError: onRecError,
+      onEnd: onRecEnd
     });
-    if (r) { r.__lang = lang; r.__spk = spk; }
-    recs[spk] = r;
+    if (r) r.__tag = tag;
+    rec = r;
     return r;
   }
-  function abortRec(spk) {
-    if (recs[spk] && recs[spk].isRunning && recs[spk].isRunning()) { try { recs[spk].abort(); } catch (e) {} }
+  function abortRec() {
+    if (rec && rec.abort) { try { rec.abort(); } catch (e) {} }
   }
-  function startRec(spk, keepSilent) {
-    if (!E.supportsRecognition()) { state.micOn = false; showGuide('unsupported'); return; }
-    const r = ensureRec(spk);
-    if (!r) { state.micOn = false; showGuide('unsupported'); return; }
-    const other = spk === 'them' ? 'me' : 'them';
-    abortRec(other);
+  function startRecognition() {
+    if (!state.session) return;
+    if (!E.supportsRecognition()) {
+      state.session = false; state.phase = 'idle'; updateAll(); renderLive();
+      showGuide('unsupported');
+      return;
+    }
+    const tag = LANGS[listenCode()].bcp;
+    const r = ensureRec(tag);
+    if (!r) {
+      state.session = false; state.phase = 'idle'; updateAll(); renderLive();
+      showGuide('unsupported');
+      return;
+    }
     const ok = r.start();
-    if (!ok && !keepSilent) toast('마이크를 시작하지 못했어요. 잠시 후 다시 눌러 주세요.');
-    if (ok && spk === 'them') {
-      state.partner = { mode: 'listening', listeningSpeaker: 'them', interim: '' };
-      renderPartner();
-    } else if (ok && spk === 'me') {
-      state.partner = { mode: 'listening', listeningSpeaker: 'me', interim: '' };
-      renderPartner();
+    if (!ok && !(r.isRunning && r.isRunning())) {
+      state.session = false; state.phase = 'idle'; updateAll(); renderLive();
+      toast('마이크를 시작하지 못했어요. 잠시 후 다시 눌러 주세요.');
+      return;
     }
-    updateMicUI();
+    state.phase = 'listening';
+    state.interim = '';
+    updateAll();
+    renderLive();
   }
-  function stopMic() {
-    state.micOn = false;
-    abortRec('them'); abortRec('me');
-    if (state.partner.mode === 'listening') {
-      if (state.lastFinal) {
-        state.partner = { mode: 'final', kind: state.lastFinal.kind, langText: state.lastFinal.langText, koText: state.lastFinal.koText, res: state.lastFinalRes || {} };
-      } else {
-        state.partner = { mode: 'idle' };
-      }
-      renderPartner();
-    }
-    updateMicUI();
+  function startSession() {
+    hideGuide();
+    if (demo.active) stopDemo();
+    state.session = true;
+    state.phase = 'listening';
+    state.interim = '';
+    updateEmpty();
+    startRecognition();
   }
-  function onRecInterim(spk, txt) {
-    if (ttsPlaying) return;
-    if (spk === 'them') {
-      state.partner = { mode: 'listening', listeningSpeaker: 'them', interim: txt };
-      renderPartner();
-    } else {
-      state.partner = { mode: 'listening', listeningSpeaker: 'me', interim: txt };
-      renderPartner();
-    }
+  function stopSession() {
+    state.session = false;
+    state.phase = 'idle';
+    state.interim = '';
+    abortRec();
+    updateAll();
+    renderLive();
   }
-  function onRecFinal(spk, txt) {
-    if (!txt) return;
-    if (spk === 'them') handleThem(txt, { source: 'mic' });
-    else handleMe(txt, { source: 'mic' });
+  function toggleListenLang() {
+    if (demo.active) { toast('데모가 끝난 뒤에 바꿀 수 있어요'); return; }
+    vibe(8);
+    state.listenLang = oppositeLang(state.listenLang);
+    const c = listenCode();
+    state.interim = '';
+    if (state.session) startRecognition();
+    else { updateAll(); renderLive(); }
+    toast('듣는 언어: ' + langLabel(c));
   }
-  function onRecError(spk, err) {
-    state.micOn = false;
-    if (state.partner.mode === 'listening') {
-      if (state.lastFinal) {
-        state.partner = { mode: 'final', kind: state.lastFinal.kind, langText: state.lastFinal.langText, koText: state.lastFinal.koText, res: state.lastFinalRes || {} };
-      } else {
-        state.partner = { mode: 'idle' };
-      }
-      renderPartner();
-    }
-    updateMicUI();
+
+  function onRecInterim(txt) {
+    if (!state.session || state.phase !== 'listening' || ttsPlaying) return;
+    state.interim = String(txt || '');
+    renderLive();
+  }
+  function onRecFinal(txt) {
+    const text = String(txt || '').trim();
+    if (!text) return;
+    if (!state.session) return;
+    const who = state.listenLang === 'ko' ? 'me' : 'them';
+    state.interim = '';
+    state.phase = 'translating';
+    abortRec();
+    renderLive();
+    updateAll();
+    runTurn(who, text);
+  }
+  function onRecError(err) {
+    if (!state.session) return;
+    state.session = false;
+    state.phase = 'idle';
+    state.interim = '';
+    renderLive();
+    updateAll();
     if (err === 'service-not-allowed' || err === 'not-allowed' || err === 'audio-capture' || err === 'language-not-supported') {
       showGuide(err);
     } else if (err === 'network') {
@@ -341,38 +449,120 @@
       showGuide('generic', err);
     }
   }
-  function updateMicUI() {
-    const L = LANGS[state.pair];
-    const btn = els.micBtn;
-    const on = state.micOn;
-    const who = state.speaker === 'them' ? L.tag : 'KO';
-    btn.dataset.state = on ? 'on' : 'idle';
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    els.micLabel.textContent = on ? '듣는 중' : '말하기';
-    btn.setAttribute('aria-label', on ? (who + ' 듣는 중 — 탭해서 멈춤') : (who + ' 듣기 시작'));
-    btn.title = on ? (who + ' 듣는 중 — 탭해서 멈춤') : ('눌러서 ' + (state.speaker === 'them' ? ('상대 ' + L.tag) : '내 말 KO') + ' 듣기');
+  function onRecEnd() {
+    if (!state.session || state.phase !== 'listening' || ttsPlaying) return;
+    /* 무음 등으로 인식이 끝나면 같은 언어로 다시 듣기 */
+    setTimeout(function () {
+      if (state.session && state.phase === 'listening' && !(rec && rec.isRunning && rec.isRunning()) && !ttsPlaying) {
+        startRecognition();
+      }
+    }, 220);
   }
-  function updateSpkSeg() {
-    els.spkSeg.querySelectorAll('button').forEach(function (b) {
-      const spk = b.dataset.spk;
-      b.classList.toggle('on', spk === state.speaker);
-    });
-    els.spkThemLang.textContent = LANGS[state.pair].tag;
-  }
-  function setSpeaker(spk, silent) {
-    const changed = state.speaker !== spk;
-    state.speaker = spk;
-    updateSpkSeg();
-    updateMicUI();
-    if (changed && state.micOn && !ttsPlaying) {
-      abortRec(spk === 'them' ? 'me' : 'them');
-      startRec(spk, silent);
-      if (spk === 'them') { state.partner = { mode: 'listening', listeningSpeaker: 'them', interim: '' }; renderPartner(); }
-      else { state.partner = { mode: 'listening', listeningSpeaker: 'me', interim: '' }; renderPartner(); }
+
+  /* 한 턴 처리 → 끝나면 반대 언어로 자동 핑퐁 */
+  async function runTurn(who, text) {
+    if (turnBusy) return;
+    turnBusy = true;
+    try {
+      if (who === 'me') await processMe(text, { source: 'mic', pair: state.pair });
+      else await processThem(text, { source: 'mic', pair: state.pair });
+    } finally {
+      turnBusy = false;
+    }
+    if (state.session) {
+      state.listenLang = oppositeLang(state.listenLang);
+      state.phase = 'listening';
+      state.interim = '';
+      updateAll();
+      startRecognition();
+    } else {
+      state.phase = 'idle';
+      updateAll();
     }
   }
 
-  /* ───────────────────────── 안내 카드 (iPhone Safari 대응) ───────────────────────── */
+  /* ───────────────────────── 번역 + 말풍선 ───────────────────────── */
+  async function processMe(ko, meta) {
+    meta = meta || {};
+    const src = String(ko || '').trim();
+    if (!src) return null;
+    const pair = meta.pair || state.pair;
+    const t = {
+      who: 'me', src: src, tr: '', pron: '', ok: true, pending: true, ms: 0, engine: '',
+      cached: false, fallback: false, source: meta.source || 'mic', pair: pair, t: new Date()
+    };
+    attachBubble(t);
+
+    let tr = '', pron = '', ms = 0, engine = '', ok = true, cached = false, fallback = false;
+    if (meta.preset) {
+      tr = meta.preset.text || '';
+      pron = meta.preset.pron || '';
+      ms = 1; engine = '내장 표현'; ok = !!tr;
+    } else {
+      const res = await E.translate(src, 'ko', pair, {});
+      ok = res.ok;
+      tr = ok ? res.text : '';
+      pron = res.pron || '';
+      ms = res.elapsedMs || 0;
+      engine = res.engine || '무료';
+      cached = !!res.cached;
+      fallback = !!res.fallback;
+    }
+    t.pending = false;
+    t.ok = ok;
+    t.tr = tr;
+    t.pron = pron;
+    t.ms = ms;
+    t.engine = engine;
+    t.cached = cached;
+    t.fallback = fallback;
+    updateTurnEl(t);
+    finishTurn(t);
+    if (!ok) toast('번역 실패 — 원문만 표시해요');
+
+    const autoSpeak = state.ttsAuto && !meta.silentSpeak && ok && tr;
+    if (autoSpeak) {
+      if (state.session) { state.phase = 'speaking'; updateAll(); renderLive(); }
+      await speakSafe(tr, pair);
+    }
+    return t;
+  }
+
+  async function processThem(text, meta) {
+    meta = meta || {};
+    const src = String(text || '').trim();
+    if (!src) return null;
+    const pair = meta.pair || state.pair;
+    const t = {
+      who: 'them', src: src, tr: '', pron: '', ok: true, pending: true, ms: 0, engine: '',
+      cached: false, fallback: false, source: meta.source || 'mic', pair: pair, t: new Date()
+    };
+    attachBubble(t);
+
+    let res = await E.translate(src, pair, 'ko', { skipCache: meta.source === 'demo' });
+    if (!res.ok && meta.fallbackKo) {
+      res = { ok: true, text: meta.fallbackKo, pron: '', elapsedMs: res.elapsedMs || 0, engine: '내장 폴백', fallback: true };
+    }
+    t.pending = false;
+    t.ok = !!res.ok;
+    t.tr = res.ok ? res.text : '';
+    t.ms = res.elapsedMs || 0;
+    t.engine = res.engine || '무료';
+    t.cached = !!res.cached;
+    t.fallback = !!res.fallback;
+    updateTurnEl(t);
+    finishTurn(t);
+    if (!res.ok && meta.source !== 'demo') toast('번역 실패 — 원문만 표시해요');
+
+    const autoSpeak = state.ttsAuto && !meta.silentSpeak && res.ok && t.tr;
+    if (autoSpeak) {
+      if (state.session) { state.phase = 'speaking'; updateAll(); renderLive(); }
+      await speakSafe(t.tr, 'ko');
+    }
+    return t;
+  }
+
+  /* ───────────────────────── 안내 카드 (iPhone Safari) ───────────────────────── */
   function hideGuide() {
     const g = $('guideCard');
     if (g) g.remove();
@@ -386,7 +576,6 @@
     let title = '음성 인식 중 문제가 생겼어요';
     let body = '';
     let acts = '<button type="button" class="guide-btn" data-guide-act="retry">🎤 다시 시도</button>';
-
     if (type === 'service-not-allowed') {
       title = '아이폰 받아쓰기(음성 인식)가 꺼져 있어요';
       body = '<b>설정 → 일반 → 키보드 → 받아쓰기 ON</b><br><b>설정 → 개인정보 보호 및 보안 → 음성 인식 → Safari ON</b>';
@@ -415,206 +604,10 @@
     els.guideSlot.appendChild(g);
   }
 
-  /* ───────────────────────── 말풍선 / 기록 ───────────────────────── */
-  function buildTurnEl(t, animate) {
-    const d = document.createElement('div');
-    d.className = 'turn ' + (t.who === 'me' ? 'me' : 'them') + (t.ok === false ? ' fail' : '');
-    if (!animate) d.style.animation = 'none';
-    const pair = (t.pair || state.pair).toUpperCase();
-    let msHtml;
-    if (t.who === 'me' && t.source === 'suggestion') {
-      msHtml = '<span class="turn-ms">💡 제안 문장</span>';
-    } else if (t.ok === false) {
-      msHtml = '<span class="turn-ms err">⚠ 번역 실패</span>';
-    } else {
-      const cls = t.fallback ? 'fb' : 'ok';
-      msHtml = '<span class="turn-ms ' + cls + '">⚡ ' + (t.ms || 0) + 'ms · ' + esc(t.engine || '무료') + (t.cached ? ' · 캐시' : '') + '</span>';
-    }
-    if (t.who === 'them') {
-      const koLine = t.ok === false ? '번역하지 못했어요 — 원문만 표시합니다' : t.tr;
-      const pronLine = t.pron ? '<div class="turn-pron">🔤 ' + esc(t.pron) + '</div>' : '';
-      d.innerHTML =
-        '<div class="turn-meta"><span class="turn-who">상대 · ' + pair + '</span>' + msHtml + '<span class="turn-time">' + fmtTime(t.t) + '</span></div>' +
-        '<div class="turn-ko">' + esc(koLine) + '</div>' +
-        '<div class="turn-src">' + esc(t.src) + '</div>' + pronLine;
-    } else {
-      const trLine = t.ok === false ? '번역하지 못했어요' : t.tr;
-      const pronLine = t.pron ? '<div class="turn-pron">🔤 ' + esc(t.pron) + '</div>' : '';
-      d.innerHTML =
-        '<div class="turn-meta"><span class="turn-who">나 · KO → ' + pair + '</span>' + msHtml + '<span class="turn-time">' + fmtTime(t.t) + '</span></div>' +
-        '<div class="turn-orig">' + esc(t.src) + '</div>' +
-        '<div class="turn-tr">' + esc(trLine) + '</div>' + pronLine;
-    }
-    return d;
-  }
-  function addTurn(t) {
-    state.history.push(t);
-    if (state.history.length > MAX_HIST) state.history = state.history.slice(-MAX_HIST);
-    saveHistory();
-    els.feed.appendChild(buildTurnEl(t, true));
-    scrollFeed();
-  }
-
-  /* ───────────────────────── 상대 발화 처리 ───────────────────────── */
-  async function handleThem(text, meta) {
-    const src = String(text || '').trim();
-    if (!src) return;
-    meta = meta || {};
-    if (meta.source !== 'demo') stopDemo();
-    state.partner = { mode: 'pending', langText: src };
-    renderPartner();
-    setLatency('live');
-    const from = state.pair;
-    let res = await E.translate(src, from, 'ko', { skipCache: meta.source === 'demo' });
-    if (!res.ok && meta.fallbackKo) {
-      res = { ok: true, text: meta.fallbackKo, pron: '', elapsedMs: res.elapsedMs, engine: '내장 폴백', fallback: true };
-    }
-    updateLatencyFromRes(res);
-    res.ms = res.elapsedMs;
-    const ok = res.ok;
-    const koText = ok ? res.text : '';
-    setPartnerFinal('them', src, ok ? koText : '번역하지 못했어요 — 원문만 표시합니다', res);
-    addTurn({
-      who: 'them', src: src, tr: koText, pron: res.pron || '', ok: ok, ms: res.elapsedMs, engine: res.engine,
-      cached: !!res.cached, fallback: !!res.fallback, source: meta.source || 'mic', pair: from, t: new Date()
-    });
-    if (!ok && meta.source !== 'demo') toast('번역 실패 — 원문만 표시합니다');
-    const cat = P.classify(src + ' ' + (koText || ''));
-    renderSuggestions(cat, true);
-    if (state.ttsAuto && ok) speakSafe(koText, 'ko');
-
-    if (meta.source === 'demo' && demo.active && demo.token === meta.demoToken) {
-      const sc = meta.scenario;
-      if (meta.demoIndex < meta.total - 1) {
-        demo.step = meta.demoIndex;
-        clearTimeout(demo.timer);
-        demo.timer = setTimeout(function () { runDemoStep(sc, meta.demoIndex + 1, meta.demoToken); }, 1500);
-      } else {
-        demo.step = meta.demoIndex;
-        clearTimeout(demo.timer);
-        demo.timer = setTimeout(function () { finishDemo(sc); }, 1400);
-      }
-    }
-  }
-
-  /* ───────────────────────── 내 발화 처리 ───────────────────────── */
-  async function handleMe(text, meta) {
-    const ko = String(text || '').trim();
-    if (!ko) return;
-    meta = meta || {};
-    if (!(meta.source === 'suggestion' && demo.active)) stopDemo();
-    let tr, pron = '', ms = 0, engine = '제안 문장', ok = true, cached = false, fallback = false;
-    if (meta.preset) {
-      tr = meta.preset.text;
-    } else {
-      setLatency('live');
-      const res = await E.translate(ko, 'ko', state.pair, {});
-      ms = res.elapsedMs; engine = res.engine; ok = res.ok; cached = !!res.cached; fallback = !!res.fallback; pron = res.pron || '';
-      updateLatencyFromRes(res);
-      tr = ok ? res.text : ko;
-    }
-    setPartnerFinal('me', tr, ok ? ko : '번역하지 못했어요', { ok: ok, ms: ms, engine: engine, cached: cached, fallback: fallback });
-    addTurn({
-      who: 'me', src: ko, tr: ok ? tr : '', pron: pron, ok: ok, ms: ms, engine: engine, cached: cached, fallback: fallback,
-      source: meta.source || (meta.preset ? 'suggestion' : 'mic'), pair: state.pair, t: new Date()
-    });
-    if (!ok) toast('번역 실패 — 원문만 표시합니다');
-    if (ok && state.ttsAuto) speakSafe(tr, state.pair);
-    // 내 말을 마치면 다시 상대 말을 들을 차례로
-    if (!(meta.source === 'suggestion' && demo.active)) setSpeaker('them', true);
-    if (meta.source === 'suggestion' && demo.active) advanceDemo();
-  }
-
-  /* ───────────────────────── 하단 💡 바로 말해보기 ───────────────────────── */
-  function renderSuggestions(catId, animate) {
-    const cat = P.getCategory(catId);
-    state.category = cat.id;
-    const list = P.getSuggestions(cat.id, state.pair);
-    state.currentSuggestions = list;
-    state.cardIndex = 0;
-    els.catChip.textContent = cat.emoji + ' ' + cat.label;
-    els.cards.innerHTML = list.map(function (s, i) {
-      return '<article class="s-card" data-idx="' + i + '">' +
-        '<span class="s-num">' + (i + 1) + '</span>' +
-        '<div class="s-text">' + esc(s.text) + '</div>' +
-        '<div class="s-meaning">' + esc(s.ko) + '</div>' +
-        '<div class="s-pron">🔤 ' + esc(s.pron) + '</div>' +
-        '<div class="s-actions">' +
-          '<button type="button" class="s-btn s-say" data-act="say" data-idx="' + i + '">🔊 듣기</button>' +
-          '<button type="button" class="s-btn s-send" data-act="send" data-idx="' + i + '">📤 보여주기</button>' +
-        '</div>' +
-      '</article>';
-    }).join('');
-    els.cards.querySelectorAll('.s-card').forEach(function (c, i) {
-      if (!animate) { c.style.animation = 'none'; }
-    });
-    els.dots.innerHTML = list.map(function (_, i) { return '<i' + (i === 0 ? ' class="on"' : '') + '></i>'; }).join('');
-    els.cards.scrollLeft = 0;
-    requestAnimationFrame(fitCards);
-  }
-  function fitCards() {
-    els.cards.querySelectorAll('.s-card').forEach(function (card) {
-      const t = card.querySelector('.s-text');
-      const m = card.querySelector('.s-meaning');
-      const p = card.querySelector('.s-pron');
-      if (!t) return;
-      t.style.fontSize = ''; m.style.fontSize = ''; p.style.fontSize = '';
-      let fs = parseFloat(getComputedStyle(t).fontSize);
-      let ms = parseFloat(getComputedStyle(m).fontSize);
-      let ps = parseFloat(getComputedStyle(p).fontSize);
-      let guard = 0;
-      while (card.scrollHeight > card.clientHeight + 1 && guard < 18 && fs > 11.5) {
-        fs = Math.max(11.5, fs - 0.7);
-        ms = Math.max(9.5, ms - 0.35);
-        ps = Math.max(9, ps - 0.3);
-        t.style.fontSize = fs + 'px';
-        m.style.fontSize = ms + 'px';
-        p.style.fontSize = ps + 'px';
-        guard++;
-      }
-    });
-  }
-  function onCardsScroll() {
-    const card = els.cards.querySelector('.s-card');
-    if (!card) return;
-    const step = card.offsetWidth + 8;
-    const idx = Math.max(0, Math.min(state.currentSuggestions.length - 1, Math.round(els.cards.scrollLeft / step)));
-    if (idx !== state.cardIndex) {
-      state.cardIndex = idx;
-      els.dots.querySelectorAll('i').forEach(function (d, i) { d.classList.toggle('on', i === idx); });
-    }
-  }
-  async function onCardsClick(ev) {
-    const btn = ev.target.closest('button[data-act]');
-    if (!btn) return;
-    const idx = Number(btn.dataset.idx);
-    const s = state.currentSuggestions[idx];
-    if (!s) return;
-    const act = btn.dataset.act;
-    vibe(8);
-    if (act === 'say') {
-      btn.classList.add('speaking');
-      const original = btn.innerHTML;
-      btn.textContent = '🔊 재생 중…';
-      await speakSafe(s.text, state.pair, { explicit: true });
-      btn.classList.remove('speaking');
-      btn.innerHTML = original;
-      return;
-    }
-    if (act === 'send') {
-      hideGuide();
-      const card = els.cards.querySelector('.s-card[data-idx="' + idx + '"]');
-      if (card) card.classList.add('use');
-      toast('상대 화면에 크게 띄웠어요');
-      handleMe(s.ko, { preset: { text: s.text, ko: s.ko }, source: 'suggestion' });
-    }
-  }
-
-  /* ───────────────────────── 데모 시나리오 ───────────────────────── */
+  /* ───────────────────────── 데모 시나리오 (한 창에 상대 + 내 대답이 차례로) ───────────────────────── */
   function getScenario(id) {
     return P.SCENARIOS.find(function (s) { return s.id === id; }) || null;
   }
-  /* 자막 스트리밍 청크 — 띄어쓰기 없는 일본어는 글자 단위로 잘라 말하는 듯 흐르게 */
   function chunkForStream(text) {
     const s = String(text || '');
     const cjkOnly = /[\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f]/.test(s) && !/\s/.test(s);
@@ -649,7 +642,6 @@
     document.querySelectorAll('[data-demo]').forEach(function (b) {
       b.classList.toggle('on', demo.active && b.dataset.demo === demo.id);
     });
-    if (els.demoBtn) els.demoBtn.classList.toggle('on', !!demo.active);
   }
   function stopDemo() {
     if (demo.timer) { clearTimeout(demo.timer); demo.timer = null; }
@@ -659,57 +651,88 @@
       demo.step = 0;
       demo.token = demo.token + 1;
     }
+    demoInterim = null;
     updateDemoButtons();
+    renderLive();
+    updateEmpty();
   }
   function startDemo(id) {
     const sc = getScenario(id);
     if (!sc) return;
+    stopSession();
     stopDemo();
-    stopMic();
     closeAllModals();
     hideGuide();
     const token = demo.token + 1;
     demo = { active: true, id: id, step: 0, token: token, timer: null };
     updateDemoButtons();
-    addFeedNote('🎬 데모 · ' + sc.emoji + ' ' + sc.name);
-    demo.timer = setTimeout(function () { runDemoStep(sc, 0, token); }, 420);
+    addNote('🎬 데모 · ' + sc.emoji + ' ' + sc.name);
+    runDemo(sc, token);
   }
-  async function runDemoStep(sc, i, token) {
-    if (!demo.active || demo.token !== token) return;
-    if (i >= sc.steps.length) { finishDemo(sc); return; }
-    demo.step = i;
-    const step = sc.steps[i];
-    const text = state.pair === 'ja' ? step.ja : step.en;
-    state.partner = { mode: 'listening', listeningSpeaker: 'them', interim: '' };
-    renderPartner();
-    const chunks = chunkForStream(text);
-    for (let c = 0; c < chunks.length; c++) {
+  async function runDemo(sc, token) {
+    for (let i = 0; i < sc.steps.length; i++) {
       if (!demo.active || demo.token !== token) return;
-      state.partner.interim += chunks[c];
-      renderPartner();
-      await sleep(80 + Math.min(70, chunks[c].length * 4));
+      demo.step = i;
+      const step = sc.steps[i];
+      const pair = state.pair;
+      const text = pair === 'ja' ? step.ja : step.en;
+      demoInterim = '';
+      renderLive();
+      const chunks = chunkForStream(text);
+      for (let c = 0; c < chunks.length; c++) {
+        if (!demo.active || demo.token !== token) return;
+        demoInterim += chunks[c];
+        renderLive();
+        await sleep(65 + Math.min(55, chunks[c].length * 4));
+      }
+      if (!demo.active || demo.token !== token) return;
+      demoInterim = null;
+      renderLive();
+      await processThem(text, { source: 'demo', fallbackKo: step.ko, silentSpeak: true, pair: pair });
+      if (!demo.active || demo.token !== token) return;
+      await sleep(620);
+      if (!demo.active || demo.token !== token) return;
+      const catId = P.classify(step.ko);
+      const sug = P.getSuggestions(catId, pair)[0];
+      if (sug) {
+        await processMe(sug.ko, { source: 'suggestion', preset: { text: sug.text, pron: sug.pron }, silentSpeak: true, pair: pair });
+      }
+      if (!demo.active || demo.token !== token) return;
+      await sleep(620);
     }
-    if (!demo.active || demo.token !== token) return;
-    await handleThem(text, { source: 'demo', fallbackKo: step.ko, demoToken: token, demoIndex: i, scenario: sc, total: sc.steps.length });
-  }
-  function advanceDemo() {
-    if (!demo.active) return;
-    if (demo.timer) { clearTimeout(demo.timer); demo.timer = null; }
-    const sc = getScenario(demo.id);
-    if (!sc) { stopDemo(); return; }
-    const next = demo.step + 1;
-    const token = demo.token;
-    if (next >= sc.steps.length) { finishDemo(sc); return; }
-    demo.timer = setTimeout(function () { runDemoStep(sc, next, token); }, 560);
+    finishDemo(sc);
   }
   function finishDemo(sc) {
-    if (demo.timer) { clearTimeout(demo.timer); demo.timer = null; }
     if (!demo.active) return;
     demo.active = false;
+    demo.id = null;
+    demo.step = 0;
     demo.token = demo.token + 1;
     updateDemoButtons();
-    addFeedNote('✅ 데모 완료 — 추천 문장으로 이어서 말해보세요');
-    toast('데모 완료 — 추천 문장으로 이어서 말해볼 수 있어요');
+    addNote('✅ 데모 완료 — 이제 마이크를 눌러 실제로 말해 보세요');
+    toast('데모 완료 — 마이크를 눌러 바로 말해 볼 수 있어요');
+    updateEmpty();
+  }
+  function renderDemoButtons() {
+    const make = function (sc, idx) {
+      const wide = P.SCENARIOS.length % 2 === 1 && idx === P.SCENARIOS.length - 1 ? ' wide' : '';
+      return '<button type="button" class="demo-item' + wide + '" data-demo="' + sc.id + '" style="--accent:' + sc.accent + '">' +
+        '<span class="d-emoji">' + sc.emoji + '</span>' +
+        '<span class="d-txt"><span class="d-name">' + esc(sc.name) + '</span><span class="d-desc">' + esc(sc.desc) + '</span></span>' +
+        '</button>';
+    };
+    const html = P.SCENARIOS.map(make).join('');
+    [els.demoGrid, els.demoGridMobile, els.demoGridHist].forEach(function (grid) {
+      if (grid) grid.innerHTML = html;
+    });
+    document.querySelectorAll('.demo-grid').forEach(function (grid) {
+      grid.addEventListener('click', function (ev) {
+        const b = ev.target.closest('[data-demo]');
+        if (!b) return;
+        vibe(10);
+        startDemo(b.dataset.demo);
+      });
+    });
   }
 
   /* ───────────────────────── 모달 ───────────────────────── */
@@ -742,73 +765,60 @@
         '<span class="er-tag">' + esc(e.tag) + '</span></li>';
     }).join('');
   }
-  function setToggleUI() {
-    els.rotBtn.setAttribute('aria-pressed', state.rotated ? 'true' : 'false');
-    els.ttsBtn.setAttribute('aria-pressed', state.ttsAuto ? 'true' : 'false');
-    els.ttsBtn.textContent = state.ttsAuto ? '🔊 자동' : '🔇 끔';
-    els.optRotate.setAttribute('aria-pressed', state.rotated ? 'true' : 'false');
-    els.optTts.setAttribute('aria-pressed', state.ttsAuto ? 'true' : 'false');
-    els.optPron.setAttribute('aria-pressed', state.pron ? 'true' : 'false');
-    els.tray.classList.toggle('no-pron', !state.pron);
-  }
   function setRotated(on) {
     state.rotated = !!on;
-    els.partnerStage.dataset.rot = state.rotated ? 'on' : 'off';
-    setToggleUI();
+    updateAll();
     savePrefs();
   }
   function setTtsAuto(on) {
     state.ttsAuto = !!on;
     if (!state.ttsAuto && E.supportsTTS()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
-    setToggleUI();
+    updateAll();
     savePrefs();
   }
   function setPron(on) {
     state.pron = !!on;
-    setToggleUI();
+    updateAll();
     savePrefs();
-    requestAnimationFrame(fitCards);
+    els.bubbles.querySelectorAll('[data-id]').forEach(function (el) {
+      const t = turnMap.get(el.dataset.id);
+      if (t) el.innerHTML = turnInner(t);
+    });
   }
   function setPair(pair) {
-    if (pair !== 'en' && pair !== 'ja') return;
+    if (pair !== 'ja' && pair !== 'en') return;
     if (state.pair === pair) return;
     stopDemo();
-    stopMic();
-    recs.them = null; recs.me = null;
+    stopSession();
     state.pair = pair;
-    state.lastFinal = null;
-    state.lastFinalRes = null;
-    state.partner = { mode: 'idle' };
-    const L = LANGS[pair];
-    els.pairLang.textContent = L.tag;
-    els.spkThemLang.textContent = L.tag;
-    els.partnerLangPill.textContent = L.tag;
-    setSpeaker(state.speaker);
-    renderPartner();
-    renderSuggestions(state.category, false);
-    updateMicUI();
+    state.listenLang = 'ko';
+    state.interim = '';
+    if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
+    updateAll();
+    renderLive();
     savePrefs();
-    toast('한국어 ⇄ ' + L.name);
+    toast('언어 쌍: 한국어 ⇄ ' + LANGS[pair].name);
   }
 
   /* ───────────────────────── 대화 기록 모달 ───────────────────────── */
   function renderHistoryModal() {
     const h = state.history;
-    const measured = h.filter(function (t) { return typeof t.ms === 'number' && t.ms > 0 && !(t.who === 'me' && t.source === 'suggestion'); });
+    const measured = h.filter(function (t) { return typeof t.ms === 'number' && t.ms > 0 && t.source !== 'suggestion'; });
     const avg = measured.length ? Math.round(measured.reduce(function (a, t) { return a + t.ms; }, 0) / measured.length) : null;
     const fast = measured.length ? Math.min.apply(null, measured.map(function (t) { return t.ms; })) : null;
     els.statTurns.textContent = String(h.length);
     els.statAvg.textContent = avg == null ? '—' : String(avg);
     els.statFast.textContent = fast == null ? '—' : String(fast);
+    els.histCount.textContent = h.length ? '전체 ' + h.length + '개 (최근 순)' : '';
     if (!h.length) {
       els.histList.innerHTML = '<div class="hist-empty">아직 대화 기록이 없어요.<br>🎬 데모로 대화를 시작하면 여기에 쌓이고, <b>요약 카드 PNG</b>로 저장할 수 있어요.</div>';
     } else {
       els.histList.innerHTML = h.slice().reverse().map(function (t) {
-        const pair = (t.pair || 'en').toUpperCase();
+        const pair = (t.pair || 'ja').toUpperCase();
         const isMe = t.who === 'me';
-        const ms = isMe && t.source === 'suggestion' ? '💡 제안 문장' : (t.ok === false ? '⚠ 번역 실패' : '⚡ ' + (t.ms || 0) + 'ms · ' + esc(t.engine || '무료'));
-        const main = isMe ? t.src : (t.ok === false ? t.src : t.tr);
-        const sub = isMe ? t.tr : t.src;
+        const ms = t.source === 'suggestion' ? '💡 표현' : (t.ok === false ? '⚠ 번역 실패' : '⚡ ' + (t.ms || 0) + 'ms · ' + esc(t.engine || '무료'));
+        const main = isMe ? t.tr : (t.ok === false ? t.src : t.tr);
+        const sub = isMe ? t.src : t.src;
         return '<div class="hist-item ' + (isMe ? 'me' : 'them') + '">' +
           '<div class="hi-meta"><span class="hi-who">' + (isMe ? '나 · KO → ' + pair : '상대 · ' + pair) + '</span><span>' + ms + '</span><span>' + fmtTime(t.t) + '</span></div>' +
           '<div class="hi-main">' + esc(main) + '</div>' +
@@ -825,8 +835,8 @@
   function historyPlainText() {
     if (!state.history.length) return '';
     return state.history.map(function (t) {
-      const pair = (t.pair || 'en').toUpperCase();
-      const ms = (t.who === 'me' && t.source === 'suggestion') ? '제안' : (t.ms || 0) + 'ms';
+      const pair = (t.pair || 'ja').toUpperCase();
+      const ms = t.source === 'suggestion' ? '표현' : (t.ms || 0) + 'ms';
       return '[' + fmtTime(t.t) + '] ' + (t.who === 'me' ? '나(KO→' + pair + ')' : '상대(' + pair + ')') + ' ' + ms + '\n  ' + t.src + '\n  ' + t.tr;
     }).join('\n');
   }
@@ -844,11 +854,14 @@
     } catch (e) { toast('복사하지 못했어요 — 길게 눌러 선택해 주세요'); }
   }
   function clearHistory() {
+    stopDemo();
     state.history = [];
     saveHistory();
-    els.feed.innerHTML = '';
+    turnMap.clear();
+    els.bubbles.innerHTML = '';
     renderHistoryModal();
-    renderSuggestions(state.category, false);
+    updateAll();
+    renderLive();
     toast('대화 기록을 지웠어요');
   }
 
@@ -905,7 +918,7 @@
     const pair = state.pair.toUpperCase();
     const turns = state.history.slice(-8);
     const total = state.history.length;
-    const measured = state.history.filter(function (t) { return typeof t.ms === 'number' && t.ms > 0 && !(t.who === 'me' && t.source === 'suggestion'); });
+    const measured = state.history.filter(function (t) { return typeof t.ms === 'number' && t.ms > 0 && t.source !== 'suggestion'; });
     const avg = measured.length ? Math.round(measured.reduce(function (a, t) { return a + t.ms; }, 0) / measured.length) : null;
     const fast = measured.length ? Math.min.apply(null, measured.map(function (t) { return t.ms; })) : null;
 
@@ -913,9 +926,10 @@
     const items = [];
     turns.forEach(function (t) {
       const isMe = t.who === 'me';
+      const tp = (t.pair || state.pair).toUpperCase();
       const main = isMe ? t.tr : (t.ok === false ? t.src : t.tr);
-      const sub = isMe ? t.src : t.src;
-      const label = isMe ? ('나 · KO→' + pair) : ('상대 · ' + pair);
+      const sub = t.src;
+      const label = isMe ? ('나 · KO→' + tp) : ('상대 · ' + tp);
       measure.font = '800 19px Pretendard';
       const mainLines = wrapLines(measure, main, MAXW - 44, 3);
       measure.font = '600 14px Pretendard';
@@ -960,7 +974,7 @@
     ctx.fillText('여행 회화 요약 카드', PAD, y);
     y += 26;
     const days = ['일', '월', '화', '수', '목', '금', '토'];
-    const dateStr = now.getFullYear() + '.' + (now.getMonth() + 1 < 10 ? '0' : '') + (now.getMonth() + 1) + '.' + (now.getDate() < 10 ? '0' : '') + now.getDate() + ' (' + days[now.getDay()] + ')  ' + fmtTime(now).slice(0, 5);
+    const dateStr = now.getFullYear() + '.' + (now.getMonth() + 1 < 10 ? '0' : '') + (now.getMonth() + 1) + '.' + (now.getDate() < 10 ? '0' : '') + now.getDate() + ' (' + days[now.getDay()] + ')  ' + fmtTime(now);
     ctx.font = '600 13.5px Pretendard'; ctx.fillStyle = '#8B96AA';
     ctx.fillText('KO ⇄ ' + pair + '  ·  ' + dateStr + '  ·  무료 모드', PAD, y);
 
@@ -1009,7 +1023,7 @@
         ctx.textAlign = 'center'; ctx.fillText(String(idx + 1), PAD + 22, y + 26); ctx.textAlign = 'left';
         ctx.font = '700 11px Pretendard'; ctx.fillStyle = it.isMe ? '#BBD6FF' : '#9FC0F5';
         let label = it.label;
-        if (it.isMe && it.source === 'suggestion') label += ' · 제안 문장 사용';
+        if (it.source === 'suggestion') label += ' · 표현';
         ctx.fillText(label, PAD + 40, y + 19);
         let ty = y + 42;
         ctx.font = '800 19px Pretendard'; ctx.fillStyle = '#FFFFFF';
@@ -1026,10 +1040,10 @@
     ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(W - PAD, y); ctx.stroke();
     y += 24;
     ctx.font = '700 11.5px Pretendard'; ctx.fillStyle = '#8B96AA';
-    ctx.fillText('Rocket Office · 무료 실시간 여행 통역 v2', PAD, y);
+    ctx.fillText('Rocket Office · 무료 실시간 여행 통역 v3', PAD, y);
     ctx.font = '600 11px Pretendard'; ctx.fillStyle = '#5E6879';
     ctx.fillText('개인정보 0건 · Web Speech + 무료 번역 + 내장 사전', PAD, y + 18);
-    const stamp = 'tlt.app · v2';
+    const stamp = 'tlt.app · v3';
     ctx.font = '800 11px Pretendard'; ctx.fillStyle = '#6EA8FF';
     ctx.fillText(stamp, W - PAD - ctx.measureText(stamp).width, y);
 
@@ -1061,7 +1075,7 @@
     }
   }
 
-  /* ───────────────────────── 평평하게 눕힌 자동 감지 (버튼 최소) ───────────────────────── */
+  /* ───────────────────────── 평평하게 눕힌 자동 감지 ───────────────────────── */
   function maybeShowFlatHint() {
     if (flatHinted || state.rotated) return;
     if ($('flatHint')) return;
@@ -1070,13 +1084,13 @@
     g.className = 'guide flat-hint';
     g.id = 'flatHint';
     g.innerHTML = '<div class="guide-title">📱 폰을 눕힌 것 같아요</div>' +
-      '<div class="guide-body">상대방이 똑바로 읽을 수 있게 상대 화면을 180° 돌릴까요?</div>' +
+      '<div class="guide-body">상대방이 똑바로 읽을 수 있게 일본어·영어를 180° 돌릴까요?</div>' +
       '<div class="guide-actions"><button type="button" class="guide-btn" data-flat-act="on">↻ 180° 켜기</button>' +
       '<button type="button" class="guide-btn" data-flat-act="no">괜찮아요</button></div>';
     g.addEventListener('click', function (ev) {
       const b = ev.target.closest('[data-flat-act]');
       if (!b) return;
-      if (b.dataset.flatAct === 'on') { setRotated(true); toast('상대 화면을 180° 회전했어요'); }
+      if (b.dataset.flatAct === 'on') { setRotated(true); toast('상대가 읽을 외국어를 180° 뒤집었어요'); }
       g.remove();
     });
     els.guideSlot.appendChild(g);
@@ -1105,73 +1119,45 @@
     });
   }
 
-  /* ───────────────────────── 데모 버튼 렌더 ───────────────────────── */
-  function renderDemoButtons() {
-    const make = function (sc, idx) {
-      const wide = P.SCENARIOS.length % 2 === 1 && idx === P.SCENARIOS.length - 1 ? ' wide' : '';
-      return '<button type="button" class="demo-item' + wide + '" data-demo="' + sc.id + '" style="--accent:' + sc.accent + '">' +
-        '<span class="d-emoji">' + sc.emoji + '</span>' +
-        '<span class="d-txt"><span class="d-name">' + esc(sc.name) + '</span><span class="d-desc">' + esc(sc.desc) + '</span></span>' +
-      '</button>';
-    };
-    els.demoGrid.innerHTML = P.SCENARIOS.map(make).join('');
-    els.demoGridMobile.innerHTML = P.SCENARIOS.map(make).join('');
-    document.querySelectorAll('.demo-grid').forEach(function (grid) {
-      grid.addEventListener('click', function (ev) {
-        const b = ev.target.closest('[data-demo]');
-        if (!b) return;
-        vibe(10);
-        startDemo(b.dataset.demo);
-      });
-    });
-  }
-
   /* ───────────────────────── 이벤트 바인딩 ───────────────────────── */
   function bind() {
-    // 상대방 화면 180° 회전
-    els.rotBtn.addEventListener('click', function () { vibe(8); setRotated(!state.rotated); });
-
-    // 컨트롤 독
-    els.pairBtn.addEventListener('click', function () { vibe(8); setPair(state.pair === 'en' ? 'ja' : 'en'); });
-    els.ttsBtn.addEventListener('click', function () { vibe(8); setTtsAuto(!state.ttsAuto); });
-    els.demoBtn.addEventListener('click', function () { vibe(8); openModal('demoModal'); });
-    els.settingsBtn.addEventListener('click', function () { openModal('settingsModal'); });
-    els.historyBtn.addEventListener('click', function () { renderHistoryModal(); openModal('historyModal'); });
-
-    // 마이크 / 화자
-    els.spkSeg.addEventListener('click', function (ev) {
-      const b = ev.target.closest('button[data-spk]');
-      if (!b || b.disabled) return;
+    els.pairSeg.addEventListener('click', function (ev) {
+      const b = ev.target.closest('button[data-pair]');
+      if (!b) return;
       vibe(8);
-      setSpeaker(b.dataset.spk);
+      setPair(b.dataset.pair);
     });
+    els.rotBtn.addEventListener('click', function () { vibe(8); setRotated(!state.rotated); });
+    els.ttsBtn.addEventListener('click', function () { vibe(8); setTtsAuto(!state.ttsAuto); });
+    els.historyBtn.addEventListener('click', function () { renderHistoryModal(); openModal('historyModal'); });
+    els.settingsBtn.addEventListener('click', function () { openModal('settingsModal'); });
     els.micBtn.addEventListener('click', function () {
       vibe(8);
-      if (state.micOn) { stopMic(); return; }
-      stopDemo();
       hideGuide();
-      if (!E.supportsRecognition()) { showGuide('unsupported'); return; }
-      state.micOn = true;
-      startRec(state.speaker);
+      if (state.session) { stopSession(); return; }
+      startSession();
     });
+    els.turnChip.addEventListener('click', toggleListenLang);
+    els.emptyDemoBtn.addEventListener('click', function () { vibe(8); openModal('demoModal'); });
 
-    // 안내 카드 액션
     els.guideSlot.addEventListener('click', function (ev) {
       const b = ev.target.closest('[data-guide-act]');
       if (!b) return;
       const act = b.dataset.guideAct;
       hideGuide();
       if (act === 'retry') {
-        if (!E.supportsRecognition()) { showGuide('unsupported'); return; }
-        state.micOn = true; startRec(state.speaker);
-      } else if (act === 'demo') { openModal('demoModal'); }
+        startSession();
+      } else if (act === 'demo') {
+        openModal('demoModal');
+      }
     });
 
-    // 추천 카드
-    els.cards.addEventListener('click', onCardsClick);
-    els.cards.addEventListener('scroll', onCardsScroll, { passive: true });
+    els.bubbles.addEventListener('click', function (ev) {
+      const b = ev.target.closest('[data-replay]');
+      if (!b) return;
+      onReplay(b);
+    });
 
-    // 모달 닫기
     document.querySelectorAll('.modal').forEach(function (m) {
       m.addEventListener('click', function (ev) {
         if (ev.target.closest('[data-close]')) m.hidden = true;
@@ -1181,12 +1167,10 @@
       if (ev.key === 'Escape') closeAllModals();
     });
 
-    // 설정 옵션
     els.optRotate.addEventListener('click', function () { vibe(8); setRotated(!state.rotated); });
     els.optTts.addEventListener('click', function () { vibe(8); setTtsAuto(!state.ttsAuto); });
     els.optPron.addEventListener('click', function () { vibe(8); setPron(!state.pron); });
 
-    // 기록 모달
     els.histCopyBtn.addEventListener('click', copyHistory);
     els.histClearBtn.addEventListener('click', function () {
       if (els.histClearBtn.dataset.armed === '1') { clearHistory(); return; }
@@ -1200,56 +1184,48 @@
       }, 3000);
     });
     els.histPngBtn.addEventListener('click', exportSummaryCard);
-
-    window.addEventListener('resize', function () { requestAnimationFrame(fitCards); });
-    window.addEventListener('orientationchange', function () { setTimeout(fitCards, 250); });
   }
 
   /* ───────────────────────── 초기화 ───────────────────────── */
   function init() {
     [
-      'toast', 'partnerStage', 'partnerInner', 'partnerBody', 'partnerFoot', 'partnerLangPill', 'partnerSrcBadge', 'rotBtn',
-      'latencyBadge', 'latencyVal', 'pairBtn', 'pairLang', 'ttsBtn', 'demoBtn', 'settingsBtn', 'historyBtn',
-      'spkSeg', 'spkThemLang', 'micBtn', 'micLabel', 'guideSlot', 'feed', 'tray', 'catChip', 'cards', 'dots',
-      'demoGrid', 'demoGridMobile', 'engineCards', 'engineList', 'optRotate', 'optTts', 'optPron',
-      'settingsModal', 'historyModal', 'demoModal', 'histStats', 'statTurns', 'statAvg', 'statFast', 'histList',
+      'toast', 'topbar', 'pairSeg', 'rotBtn', 'ttsBtn', 'historyBtn', 'settingsBtn',
+      'chat', 'emptyState', 'emptyDemoBtn', 'bubbles', 'liveSlot', 'guideSlot',
+      'micBtn', 'micLabel', 'turnChip', 'chipText',
+      'demoGrid', 'demoGridMobile', 'demoGridHist', 'engineCards', 'engineList',
+      'optRotate', 'optTts', 'optPron', 'settingsModal', 'historyModal', 'demoModal',
+      'histStats', 'statTurns', 'statAvg', 'statFast', 'histList', 'histCount',
       'cardPreviewWrap', 'cardPreview', 'histClearBtn', 'histCopyBtn', 'histPngBtn'
     ].forEach(function (id) { els[id] = $(id); });
 
     loadPrefs();
-
     renderDemoButtons();
     renderEngineUI();
     bind();
 
-    els.pairLang.textContent = LANGS[state.pair].tag;
-    els.spkThemLang.textContent = LANGS[state.pair].tag;
-    els.partnerStage.dataset.rot = state.rotated ? 'on' : 'off';
-    state.speaker = 'them';
-    state.micOn = false;
-    state.partner = { mode: 'idle' };
-    setToggleUI();
-    updateSpkSeg();
-    updateMicUI();
-    renderPartner();
-    renderSuggestions(state.category, false);
+    state.listenLang = 'ko';
+    state.session = false;
+    state.phase = 'idle';
+    state.interim = '';
 
-    // 복원된 기록을 피드에 표시 (최근 12개)
-    state.history.slice(-12).forEach(function (t) {
-      els.feed.appendChild(buildTurnEl(t, false));
+    /* tlt-history-v3 복원 */
+    state.history.forEach(function (t) {
+      t.id = 't' + uid + '_' + (++turnSeq);
+      turnMap.set(t.id, t);
+      els.bubbles.appendChild(createTurnEl(t));
     });
-    if (!state.history.length) {
-      addFeedNote('🎤 마이크를 누르고 말해 보세요');
-    }
-    scrollFeed();
+
+    updateAll();
+    renderLive();
+    scrollChat();
 
     if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(function () { requestAnimationFrame(fitCards); }).catch(function () {});
+      document.fonts.ready.then(function () { scrollChat(); }).catch(function () {});
     }
     initOrientationWatch();
 
     if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
-      // 새 버전 서비스 워커가 활성화되면(이전 버전을 쓰던 사용자) 한 번만 자동 새로고침 → 새로고침 없이도 최신본
+      /* 새 버전 서비스 워커 활성화 → 이전 버전 사용자는 한 번만 자동 새로고침 */
       const hadController = !!navigator.serviceWorker.controller;
       let swReloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', function () {

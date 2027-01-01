@@ -1,7 +1,7 @@
-/* Travel Live Translator — 오프라인 셸 서비스 워커 (v2 · 네트워크 우선 → 새 버전이 새로고침 한 번에 반영) */
-const CACHE = 'tlt-shell-v2';
+/* Travel Live Translator — 오프라인 셸 서비스 워커 (v3 · 네트워크 우선 → 새 버전이 새로고침 한 번에 반영) */
+const CACHE = 'tlt-shell-v3';
 const CORE = [
-  './', './index.html', './css/app.css', './js/phrases.js', './js/engines.js', './js/app.js',
+  './', './index.html', './css/app.css', './js/phrases.js', './js/japron.js', './js/engines.js', './js/app.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './fonts/Pretendard-Regular.woff2', './fonts/Pretendard-Medium.woff2', './fonts/Pretendard-SemiBold.woff2',

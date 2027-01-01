@@ -1,5 +1,5 @@
 /* Travel Live Translator — 번역 엔진 어댑터
- * v2 활성 엔진: 무료 모드(0원)
+ * v3 활성 엔진: 무료 모드(0원)
  *   1) Web Speech 실시간 자막 (BCP-47: ja-JP / en-US / ko-KR)
  *   2) 무료 공개 번역: Google 공개 번역(빠름·일본어 정확) → MyMemory(정규화 langpair) → 내장 여행 사전 71문장(발음 포함)
  *   3) speechSynthesis 음성 출력: ja-JP / ko-KR / en-US 보이스 명시 선택 + iOS Safari 대응
@@ -257,13 +257,14 @@
       let rec;
       try { rec = new SR(); } catch (e) { return null; }
       rec.lang = cfg.lang;
-      rec.continuous = true;
+      rec.continuous = cfg.continuous !== false; /* v3: 한 문장씩 듣고 자동 핑퐁 → 기본 false 로 호출 */
       rec.interimResults = true;
       rec.maxAlternatives = 1;
 
       let want = false;
       let running = false;
       let restartTimer = null;
+      const autoRestart = cfg.autoRestart !== false; /* v3 앱은 턴 전환을 직접 관리하므로 false */
 
       rec.onresult = function (ev) {
         let interim = '';
@@ -286,7 +287,7 @@
       rec.onend = function () {
         running = false;
         if (cfg.onEnd) cfg.onEnd();
-        if (want) {
+        if (want && autoRestart) {
           clearTimeout(restartTimer);
           restartTimer = setTimeout(function () {
             if (want && !running) start();
@@ -306,6 +307,8 @@
           return false;
         }
       }
+      /* v3: 한 턴이 끝난 뒤 앱이 다음 언어로 다시 시작할 때 사용 (want 초기화) */
+      function reset() { want = false; clearTimeout(restartTimer); running = false; }
       function stop() {
         want = false;
         clearTimeout(restartTimer);
@@ -319,7 +322,7 @@
       }
       function setLang(lang) { try { rec.lang = localeOf(lang); } catch (e) {} }
 
-      return { start: start, stop: stop, abort: abort, setLang: setLang, isRunning: function () { return running; }, isWanted: function () { return want; } };
+      return { start: start, stop: stop, abort: abort, setLang: setLang, reset: reset, isRunning: function () { return running; }, isWanted: function () { return want; } };
     }
   };
 
@@ -328,12 +331,12 @@
     {
       id: 'gemini-live', name: 'Gemini Live', tag: '준비중', slot: 'soon', price: '내 API 키 (BYOK)',
       summary: '구글 Gemini Live API로 1초대 양방향 음성 통역',
-      note: '내 Gemini API 키를 연결하면 실시간 음성 대화를 더 빠르게 처리할 수 있는 슬롯입니다. v1에서는 비활성화되어 있습니다.'
+      note: '내 Gemini API 키를 연결하면 두 언어를 동시에 자동 감지해 터치 없이 대화할 수 있는 슬롯입니다. v3에서는 비활성화(준비중)입니다.'
     },
     {
       id: 'openai-realtime', name: 'OpenAI Realtime', tag: '준비중', slot: 'soon', price: '내 API 키 (BYOK)',
       summary: 'OpenAI Realtime API로 저지연 음성-음성 통역',
-      note: '내 OpenAI API 키를 연결해 교체할 수 있는 슬롯입니다. v1에서는 비활성화되어 있습니다.'
+      note: '내 OpenAI API 키를 연결해 교체할 수 있는 슬롯입니다. v3에서는 비활성화(준비중)입니다.'
     }
   ];
 

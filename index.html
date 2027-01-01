@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>여행 실시간 통역 · Travel Live Translator — 무료 0원</title>
-<meta name="description" content="0원 무료 실시간 여행 통역 — 상대방 말에 맞춰 하단에 다음 영어·일본어 대답 문장을 바로 제안합니다. 180° 마주보기 화면, 데모 시나리오 5종, 요약 카드 PNG 저장.">
+<title>여행 실시간 통역 · Travel Live Translator (v3)</title>
+<meta name="description" content="0원 무료 실시간 여행 통역 v3 — 한 화면 대화형. 한국어로 말하면 일본어/영어로, 상대가 말하면 한국어로. 마이크 하나로 자동 핑퐁, 모든 말풍선에 원문·번역·발음, 180° 보기, 2× PNG 요약 카드.">
 <meta name="theme-color" content="#07090E">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -24,77 +24,70 @@
   <div class="bg" aria-hidden="true"><i class="bg-a"></i><i class="bg-b"></i><i class="bg-c"></i></div>
 
   <div class="layout">
-    <!-- ══════════ 메인 통역 스테이지 ══════════ -->
+    <!-- ══════════ 메인: 단일 대화 화면 ══════════ -->
     <main class="phone" id="phone">
 
-      <!-- 1) 상단: 상대방 화면 (180° 회전 가능) -->
-      <section class="partner" id="partnerStage" aria-label="상대방 화면">
-        <div class="partner-inner" id="partnerInner">
-          <div class="p-head">
-            <span class="p-who"><i class="live-dot" id="partnerDot"></i><span>상대방 화면</span></span>
-            <span class="p-meta">
-              <span class="p-badge p-src" id="partnerSrcBadge" hidden>내 말</span>
-              <span class="lang-pill" id="partnerLangPill">EN</span>
-              <button type="button" class="rot-btn" id="rotBtn" aria-pressed="false" aria-label="상대방 화면 180도 회전" title="상대방 화면 180° 회전">↻ 180°</button>
-            </span>
-          </div>
-          <div class="p-body" id="partnerBody"><!-- JS 렌더 --></div>
-          <div class="p-foot" id="partnerFoot">번역문이 여기에 크게 표시됩니다</div>
+      <!-- 1) 상단 슬림 헤더 (1줄) -->
+      <header class="topbar" id="topbar">
+        <div class="seg pair-seg" id="pairSeg" role="group" aria-label="언어 쌍 선택">
+          <button type="button" data-pair="ja" class="on" aria-pressed="true">한⇄일</button>
+          <button type="button" data-pair="en" aria-pressed="false">한⇄영</button>
         </div>
+        <div class="top-actions">
+          <button type="button" class="tbtn rot-btn" id="rotBtn" aria-pressed="false" title="상대가 읽을 일본어·영어를 180° 회전" aria-label="상대가 읽을 외국어 180도 회전">↻ 180°</button>
+          <button type="button" class="tbtn icon-btn" id="ttsBtn" aria-pressed="true" title="번역 자동 읽어 주기" aria-label="번역 자동 읽어 주기">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="currentColor" stroke="none"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+          </button>
+          <button type="button" class="tbtn icon-btn" id="historyBtn" title="기록 · PNG 요약 카드 · 데모" aria-label="대화 기록과 데모">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+          </button>
+          <button type="button" class="tbtn icon-btn" id="settingsBtn" title="설정" aria-label="설정">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.35a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 2) 메인 단일 대화 화면 -->
+      <section class="chat" id="chat" aria-label="대화" aria-live="polite">
+        <div class="empty" id="emptyState">
+          <div class="empty-ic" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="46" height="46"><rect x="6" y="12" width="40" height="26" rx="11" fill="#6EA8FF"/><path d="M15 37L13 47l12-9z" fill="#6EA8FF"/><rect x="20" y="30" width="38" height="24" rx="11" fill="#16233D" stroke="#42659E" stroke-width="1.6"/><path d="M49 53l3 8-10-7z" fill="#16233D" stroke="#42659E" stroke-width="1.6"/><circle cx="31" cy="42" r="2.2" fill="#BFD8FF"/><circle cx="39" cy="42" r="2.2" fill="#BFD8FF"/><circle cx="47" cy="42" r="2.2" fill="#BFD8FF"/></svg>
+          </div>
+          <p class="empty-line">아래 마이크를 눌러 바로 대화를 시작하세요</p>
+          <button type="button" class="empty-demo" id="emptyDemoBtn">🎬 데모</button>
+        </div>
+        <div class="bubbles" id="bubbles"></div>
+        <div class="live-slot" id="liveSlot"></div>
       </section>
 
-      <!-- 2) 중앙 컨트롤: 큰 마이크 + KO ⇄ EN/JA 원탭 전환 + 🔊 자동 -->
-      <section class="dock" aria-label="통역 제어">
-        <div class="dock-row dock-top">
-          <div class="seg spk-seg" id="spkSeg" role="group" aria-label="누가 말하나요">
-            <button type="button" data-spk="them" class="on">상대 <b id="spkThemLang">EN</b></button>
-            <button type="button" data-spk="me">내 말 <b>KO</b></button>
-          </div>
-          <div class="latency" id="latencyBadge" data-state="idle" title="마지막 번역 응답 지연시간">
-            <span class="lat-ic">⚡</span><span class="lat-val" id="latencyVal">—</span><span class="lat-unit">ms</span>
-          </div>
-          <button type="button" class="icon-btn" id="demoBtn" aria-label="상황별 데모" title="상황별 데모">🎬</button>
-          <button type="button" class="icon-btn" id="settingsBtn" aria-label="설정" title="설정">⚙️</button>
-          <button type="button" class="icon-btn" id="historyBtn" aria-label="대화 기록" title="대화 기록">🕘</button>
-        </div>
-        <div class="dock-row dock-main">
-          <button type="button" class="pair-btn" id="pairBtn" title="언어 전환 (KO ⇄ EN / KO ⇄ JA)" aria-label="언어 쌍 전환">
-            <span class="pair-ko">KO</span><span class="pair-swap">⇄</span><span class="pair-tgt" id="pairLang">EN</span>
-          </button>
-          <button type="button" class="mic-btn" id="micBtn" data-state="idle" aria-pressed="false" aria-label="듣기 시작">
-            <span class="mic-ic" aria-hidden="true">🎤</span>
-            <span class="mic-label" id="micLabel">말하기</span>
-          </button>
-          <button type="button" class="tts-btn" id="ttsBtn" aria-pressed="true" title="음성 출력 자동 재생">🔊 자동</button>
-        </div>
-      </section>
+      <!-- 안내 카드 슬롯 (마이크 권한·미지원 안내) -->
+      <div class="guide-slot" id="guideSlot"></div>
 
-      <div class="guide-slot" id="guideSlot" aria-live="assertive"></div>
-
-      <!-- 3) 중단: 간결한 대화 피드 -->
-      <div class="feed" id="feed" aria-live="polite"></div>
-
-      <!-- 4) 하단: 💡 바로 말해보기 추천 카드 -->
-      <div class="tray" id="tray">
-        <div class="tray-head">
-          <span class="tray-title">💡 바로 말해보기</span>
-          <span class="cat-chip" id="catChip">기본 표현</span>
-          <div class="dots" id="dots" aria-hidden="true"></div>
-        </div>
-        <div class="cards" id="cards" tabindex="0" aria-label="다음 대답 제안 문장"></div>
-      </div>
+      <!-- 3) 하단 초심플 컨트롤: 큰 마이크 1개 + 지금 듣는 언어 칩 -->
+      <footer class="dock" id="dock">
+        <button type="button" class="mic-big" id="micBtn" data-state="idle" aria-pressed="false" aria-label="듣기 시작">
+          <span class="mic-ic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5M8.5 21.5h7"/></svg>
+          </span>
+          <span class="mic-lbl" id="micLabel">듣기 시작</span>
+        </button>
+        <button type="button" class="turn-chip" id="turnChip" aria-label="듣는 언어 바꾸기" title="한쪽이 연속으로 말할 때 눌러서 듣는 언어를 바꿔요">
+          <span class="chip-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span id="chipText">지금: <b>🇰🇷 한국어</b> · 탭해서 전환</span>
+        </button>
+      </footer>
     </main>
 
     <!-- ══════════ 데스크톱 사이드 패널 ══════════ -->
-    <aside class="side" aria-label="데모와 안내">
+    <aside class="side" aria-label="소개와 데모">
       <header class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 48 48" width="40" height="40"><rect width="48" height="48" rx="14" fill="#101624"/><path d="M11 18.5C11 15.46 13.46 13 16.5 13H27.5C30.54 13 33 15.46 33 18.5V21.5C33 24.54 30.54 27 27.5 27H21L15.2 31.3C14.4 31.9 13.3 31.3 13.3 30.3V26.6C11.9 25.7 11 24.2 11 22.5V18.5Z" fill="#6EA8FF"/><path d="M37 26.5C37 23.46 34.54 21 31.5 21H28V25H31.5C32.9 25 34 26.1 34 27.5V29.5C34 30.9 32.9 32 31.5 32H26.6L21.8 35.6C21 36.2 20 35.6 20 34.6V32.4C18.2 31.9 17 30.3 17 28.5V27H28V27H31.5" fill="none"/><path d="M14 20H26M14 23.5H22" stroke="#0B1020" stroke-width="2.2" stroke-linecap="round"/><circle cx="33.5" cy="30.5" r="9.5" fill="#FFC46B"/><path d="M29.5 30.5L32.4 33.4L37.8 27.8" stroke="#1A1206" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 48 48" width="40" height="40"><rect width="48" height="48" rx="14" fill="#101624"/><path d="M11 18.5C11 15.46 13.46 13 16.5 13H27.5C30.54 13 33 15.46 33 18.5V21.5C33 24.54 30.54 27 27.5 27H21L15.2 31.3C14.4 31.9 13.3 31.3 13.3 30.3V26.6C11.9 25.7 11 24.2 11 22.5V18.5Z" fill="#6EA8FF"/><path d="M14 20H26M14 23.5H22" stroke="#0B1020" stroke-width="2.2" stroke-linecap="round"/><circle cx="33.5" cy="30.5" r="9.5" fill="#FFC46B"/><path d="M29.5 30.5L32.4 33.4L37.8 27.8" stroke="#1A1206" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         <div class="brand-text">
-          <div class="brand-kicker">TRAVEL LIVE TRANSLATOR</div>
+          <div class="brand-kicker">TRAVEL LIVE TRANSLATOR · V3</div>
           <h1>여행 실시간 통역 <span class="free-pill">0원 무료</span></h1>
-          <p>말하는 도중 자막이 흐르고, 상대방 말에 맞춰 <b>다음 대답 문장</b>이 하단에 바로 제안됩니다.</p>
+          <p>한 화면에 대화가 흐르듯 쌓이고, <b>마이크 하나</b>로 한국어 ↔ 일본어/영어가 <b>자동 핑퐁</b>됩니다.</p>
         </div>
       </header>
 
@@ -106,9 +99,9 @@
       <section class="side-card">
         <div class="side-h"><span>🧭 이렇게 써요</span></div>
         <ol class="steps">
-          <li><b>상대</b> 또는 <b>내 말</b>을 고르고 <b>큰 🎤 버튼</b>을 누르면 말하는 대로 자막 → 번역 → 지연시간(ms)이 표시돼요.</li>
-          <li>폰을 테이블에 눕히고 상대방 쪽에서 읽도록 <b>↻ 180°</b>를 켜요.</li>
-          <li>하단 <b>💡 바로 말해보기</b>에서 마음에 드는 문장을 골라 <b>🔊 듣기</b>로 연습하거나 <b>📤 보여주기</b>로 상대 화면에 띄워요.</li>
+          <li>위에서 <b>한⇄일</b> 또는 <b>한⇄영</b>을 고르고 <b>큰 마이크</b>를 누르면 <b>🇰🇷 한국어</b>로 듣기 시작해요.</li>
+          <li>한 문장이 끝나면 번역과 함께 <b>자동으로 🇯🇵 일본어(🇺🇸 영어)</b> 듣기로 넘어가고, 상대가 말하면 다시 한국어로 돌아와요.</li>
+          <li>모든 말풍선에 <b>원문 + 번역 + 한글 발음</b>이 함께 남아요. 폰을 눕힐 때는 <b>↻ 180°</b>로 상대가 읽을 외국어를 뒤집어요.</li>
         </ol>
       </section>
 
@@ -119,7 +112,7 @@
       </section>
 
       <footer class="side-foot">
-        <span>Rocket Office signature demo · 무료 실시간 여행 통역 v2</span>
+        <span>Rocket Office signature demo · 무료 실시간 여행 통역 v3</span>
         <span class="foot-dot"></span>
         <span>개인정보 0건 · API 키 0개</span>
       </footer>
@@ -140,12 +133,13 @@
     <div class="sheet-body">
       <h3 class="sec-title">번역 엔진</h3>
       <div class="engine-cards" id="engineCards"><!-- JS 렌더 --></div>
+      <p class="engine-upgrade" id="engineUpgrade">현재 0원 무료(자동 핑퐁) · 추후 Gemini Live 연결 시 터치 0회 동시 자동 감지 지원 예정</p>
 
       <h3 class="sec-title">화면 · 음성</h3>
       <div class="opt-list">
-        <button type="button" class="opt-row" id="optRotate" aria-pressed="false"><span>↻ 상대 화면 180° 회전</span><i class="switch"></i></button>
+        <button type="button" class="opt-row" id="optRotate" aria-pressed="false"><span>↻ 180° — 상대가 읽을 외국어 뒤집기</span><i class="switch"></i></button>
         <button type="button" class="opt-row" id="optTts" aria-pressed="true"><span>🔊 번역문 자동 읽어 주기</span><i class="switch"></i></button>
-        <button type="button" class="opt-row" id="optPron" aria-pressed="true"><span>🔤 한글 발음 가이드 표시</span><i class="switch"></i></button>
+        <button type="button" class="opt-row" id="optPron" aria-pressed="true"><span>🔤 일본어 한글 발음 가이드 표시</span><i class="switch"></i></button>
       </div>
 
       <h3 class="sec-title">아이폰에서 마이크가 안 될 때</h3>
@@ -158,13 +152,13 @@
       <p class="fine">무료 모드는 공개 번역 서버(Google 공개 번역 → MyMemory)를 사용해 하루 익명 사용량 제한이 있을 수 있으며, 응답이 없으면 내장 여행 사전(71문장 · 발음 포함)으로 자동 폴백합니다. 통역 외의 대화는 하지 않는 역할 고정 계약을 사용합니다.</p>
     </div>
     <div class="sheet-foot">
-      <span>Rocket Office · 여행 실시간 통역 v2</span>
+      <span>Rocket Office · 여행 실시간 통역 v3</span>
       <button type="button" class="primary-btn" data-close="settingsModal">닫기</button>
     </div>
   </div>
 </div>
 
-<!-- ══════════ 대화 기록 모달 ══════════ -->
+<!-- ══════════ 기록 · 데모 · 요약 카드 모달 ══════════ -->
 <div class="modal" id="historyModal" hidden>
   <div class="modal-backdrop" data-close="historyModal"></div>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
@@ -178,6 +172,11 @@
         <div><b id="statAvg">—</b><span>평균 지연(ms)</span></div>
         <div><b id="statFast">—</b><span>최소 지연(ms)</span></div>
       </div>
+
+      <h3 class="sec-title">🎬 상황별 데모 <span class="sec-sub">마이크 없이 대화 흐름 바로 체험</span></h3>
+      <div class="demo-grid compact" id="demoGridHist"><!-- JS 렌더 --></div>
+
+      <h3 class="sec-title">대화 내용 <span class="sec-sub" id="histCount"></span></h3>
       <div class="hist-list" id="histList"></div>
       <div class="card-preview-wrap" id="cardPreviewWrap" hidden>
         <img id="cardPreview" alt="여행 회화 요약 카드 미리보기">
@@ -191,7 +190,7 @@
   </div>
 </div>
 
-<!-- ══════════ 데모 시나리오 시트 (모바일) ══════════ -->
+<!-- ══════════ 데모 시나리오 시트 (빈 화면 🎬 데모 버튼) ══════════ -->
 <div class="modal" id="demoModal" hidden>
   <div class="modal-backdrop" data-close="demoModal"></div>
   <div class="sheet sheet-compact" role="dialog" aria-modal="true" aria-labelledby="demoTitle">
@@ -200,13 +199,14 @@
       <button type="button" class="close-btn" data-close="demoModal" aria-label="닫기">✕</button>
     </div>
     <div class="sheet-body">
-      <p class="fine top">상대방 대사가 자동으로 흘러오고 → 무료 번역 → 지연시간(ms) → 하단 <b>바로 말해보기</b> 추천이 바뀝니다. 마이크 없이 바로 체험할 수 있어요.</p>
+      <p class="fine top">상대 대사가 자막처럼 흐르고 → 번역 → 내 한국어 대답까지 <b>한 대화 창</b>에 차례로 쌓입니다. 마이크 없이 바로 체험할 수 있어요.</p>
       <div class="demo-grid" id="demoGridMobile"><!-- JS 렌더 --></div>
     </div>
   </div>
 </div>
 
 <script src="js/phrases.js"></script>
+<script src="js/japron.js"></script>
 <script src="js/engines.js"></script>
 <script src="js/app.js"></script>
 </body>
